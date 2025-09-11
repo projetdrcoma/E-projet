@@ -101,6 +101,17 @@ db.prepare(`CREATE TABLE IF NOT EXISTS progress_history (
   FOREIGN KEY(projectId) REFERENCES projects(id)
 )`).run();
 
+// Helper: upsert project progress for a given date (keep only the latest entry per day)
+function upsertProjectProgress(projectId, date, progress, note) {
+  try {
+    // delete existing for same project + date
+    db.prepare('DELETE FROM progress_history WHERE projectId = ? AND date = ?').run(projectId, date);
+    db.prepare('INSERT INTO progress_history (projectId, date, progress, note) VALUES (?, ?, ?, ?)').run(projectId, date, progress, note || null);
+  } catch (e) {
+    console.warn('Failed to upsert project progress', e);
+  }
+}
+
 // Table subtasks
 db.prepare(`CREATE TABLE IF NOT EXISTS subtasks (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -277,7 +288,7 @@ app.post('/tasks', (req, res) => {
         const sum = tasksForProject.reduce((s, t) => s + (t.progress || 0), 0);
         const projectProgress = Math.round(sum / tasksForProject.length);
         const today = new Date().toISOString().split('T')[0];
-        db.prepare('INSERT INTO progress_history (projectId, date, progress, note) VALUES (?, ?, ?, ?)').run(projectId, today, projectProgress, `Création task ${info.lastInsertRowid}`);
+        upsertProjectProgress(projectId, today, projectProgress, `Création task ${info.lastInsertRowid}`);
       }
     }
   } catch (e) {
@@ -319,12 +330,12 @@ app.put('/tasks/:id', (req, res) => {
       if (updated && updated.projectId) {
         // compute current project average and insert a point so the project's evolution reflects this change
         const tasksForProject = db.prepare('SELECT COALESCE(progress,0) as progress FROM tasks WHERE projectId = ?').all(updated.projectId);
-        if (tasksForProject && tasksForProject.length > 0) {
-          const sum = tasksForProject.reduce((s, t) => s + (t.progress || 0), 0);
-          const projectProgress = Math.round(sum / tasksForProject.length);
-          const today = new Date().toISOString().split('T')[0];
-          db.prepare('INSERT INTO progress_history (projectId, date, progress, note) VALUES (?, ?, ?, ?)').run(updated.projectId, today, projectProgress, `Mise à jour depuis task ${id}`);
-        }
+          if (tasksForProject && tasksForProject.length > 0) {
+            const sum = tasksForProject.reduce((s, t) => s + (t.progress || 0), 0);
+            const projectProgress = Math.round(sum / tasksForProject.length);
+            const today = new Date().toISOString().split('T')[0];
+            upsertProjectProgress(updated.projectId, today, projectProgress, `Mise à jour depuis task ${id}`);
+          }
       }
     } catch (e) {
       console.warn('Failed to insert progress_history on task update', e);
@@ -346,10 +357,10 @@ app.delete('/tasks/:id', (req, res) => {
       if (task && task.projectId) {
         const tasksForProject = db.prepare('SELECT COALESCE(progress,0) as progress FROM tasks WHERE projectId = ?').all(task.projectId);
         if (tasksForProject && tasksForProject.length > 0) {
-          const sum = tasksForProject.reduce((s, t) => s + (t.progress || 0), 0);
-          const projectProgress = Math.round(sum / tasksForProject.length);
-          const today = new Date().toISOString().split('T')[0];
-          db.prepare('INSERT INTO progress_history (projectId, date, progress, note) VALUES (?, ?, ?, ?)').run(task.projectId, today, projectProgress, `Recalcul projet suite suppression task ${id}`);
+            const sum = tasksForProject.reduce((s, t) => s + (t.progress || 0), 0);
+            const projectProgress = Math.round(sum / tasksForProject.length);
+            const today = new Date().toISOString().split('T')[0];
+            upsertProjectProgress(task.projectId, today, projectProgress, `Recalcul projet suite suppression task ${id}`);
         }
       }
     } catch (e) {
@@ -405,7 +416,7 @@ app.patch('/subtasks/:id', (req, res) => {
           const sum = tasksForProject.reduce((s, t) => s + (t.progress || 0), 0);
           const projectProgress = Math.round(sum / tasksForProject.length);
           const today = new Date().toISOString().split('T')[0];
-          db.prepare('INSERT INTO progress_history (projectId, date, progress, note) VALUES (?, ?, ?, ?)').run(task.projectId, today, projectProgress, `Recalcul projet depuis sous-tâches de task ${existing.taskId}`);
+          upsertProjectProgress(task.projectId, today, projectProgress, `Recalcul projet depuis sous-tâches de task ${existing.taskId}`);
         }
       }
     }
@@ -447,7 +458,7 @@ app.delete('/subtasks/:id', (req, res) => {
             const sum = tasksForProject.reduce((s, t) => s + (t.progress || 0), 0);
             const projectProgress = Math.round(sum / tasksForProject.length);
             const today = new Date().toISOString().split('T')[0];
-            db.prepare('INSERT INTO progress_history (projectId, date, progress, note) VALUES (?, ?, ?, ?)').run(task.projectId, today, projectProgress, `Recalcul projet suite suppression sous-tâche ${id}`);
+            upsertProjectProgress(task.projectId, today, projectProgress, `Recalcul projet suite suppression sous-tâche ${id}`);
           }
         }
       }

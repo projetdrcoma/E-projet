@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useApiProgress } from '@/hooks/useApiProgress';
@@ -26,6 +26,23 @@ export function ProgressList({ projectId, onChange }: { projectId: number | stri
     const ok = await deletePoint(id);
     if (ok) { fetchProgress(); onChange && onChange(); }
   };
+
+  // Refresh progress list when tasks/subtasks change elsewhere in the app
+  useEffect(() => {
+    const handler = (e: any) => {
+      const payload = e?.detail;
+      // If payload contains projectId, only refresh when it matches; otherwise refresh
+      if (payload && payload.projectId != null) {
+        if (String(payload.projectId) === String(projectId)) fetchProgress();
+      } else if (payload && payload.task && payload.task.projectId != null) {
+        if (String(payload.task.projectId) === String(projectId)) fetchProgress();
+      } else {
+        fetchProgress();
+      }
+    };
+    window.addEventListener('task:updated', handler as EventListener);
+    return () => window.removeEventListener('task:updated', handler as EventListener);
+  }, [projectId, fetchProgress]);
 
   return (
     <div className="space-y-4">
