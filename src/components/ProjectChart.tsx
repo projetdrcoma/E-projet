@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, LabelList, ReferenceLine } from 'recharts';
+import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, LabelList, ReferenceLine, ReferenceArea } from 'recharts';
 
 export function ProjectChart({ project, selectedSlippageId }: { project: any; selectedSlippageId?: number | null }) {
   if (!project) return null;
@@ -50,6 +50,9 @@ export function ProjectChart({ project, selectedSlippageId }: { project: any; se
 
   // effective end date extends to slippage end if it's later than planned end
   const effectiveEndDate = slippageEndDate && slippageEndDate.getTime() > endDate.getTime() ? slippageEndDate : endDate;
+
+  // compute slippage days (positive if slippageEndDate > planned endDate)
+  const slippageDays = slippageEndDate ? Math.max(0, Math.ceil((slippageEndDate.getTime() - endDate.getTime()) / msPerDay)) : 0;
 
   // Now that we know the effective end date, compute totalDays over that range
   const totalDays = Math.max(1, Math.ceil((effectiveEndDate.getTime() - startDate.getTime()) / msPerDay));
@@ -204,13 +207,32 @@ export function ProjectChart({ project, selectedSlippageId }: { project: any; se
   return (
     <div className="w-full h-96">
       <ResponsiveContainer width="100%" height="100%">
-        <LineChart data={chartData} margin={{ top: 5, right: 30, left: 20, bottom: 5 }}>
+  <LineChart data={chartData} margin={{ top: 40, right: 30, left: 20, bottom: 5 }}>
           <CartesianGrid strokeDasharray="3 3" className="opacity-30" />
           <XAxis dataKey="dateLabel" className="text-xs" tick={{ fontSize: 12 }} />
           {todayInRange ? (
-            <ReferenceLine x={todayLabel} stroke="hsl(var(--primary))" strokeDasharray="3 3" label={{ position: 'top', value: "Aujourd'hui" }} />
+            <ReferenceLine
+              x={todayLabel}
+              stroke="#ef4444"
+              strokeWidth={2}
+              strokeDasharray="3 3"
+              label={{ position: 'top', value: `Aujourd'hui (${todayLabel})` }}
+            />
           ) : null}
 
+          {/* Marqueur : fin prévue (toujours) */}
+          <ReferenceLine x={formatLabel(endDate)} stroke="hsl(var(--muted-foreground))" strokeDasharray="2 2" label={{ position: 'top', value: 'Fin prévue' }} />
+
+          {/* Zone ombrée entre fin prévue et fin glissement (si glissement prolonge) */}
+          {slippageEndDate && slippageEndDate.getTime() > endDate.getTime() ? (
+            <ReferenceArea
+              x1={formatLabel(endDate)}
+              x2={formatLabel(slippageEndDate)}
+              strokeOpacity={0}
+              fill="rgba(249,115,22,0.08)"
+              label={{ position: 'insideTop', value: `${slippageDays} jours de glissement` }}
+            />
+          ) : null}
           {/* Marqueur : début prévu (toujours) */}
           <ReferenceLine x={formatLabel(startDate)} stroke="hsl(var(--muted-foreground))" strokeDasharray="2 2" label={{ position: 'top', value: 'Début prévu' }} />
 
