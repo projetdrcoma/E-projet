@@ -34,6 +34,16 @@ export default function useSubtasks(taskId: number | string | null) {
       const res = await fetch(`${API_URL}/tasks/${taskId}/subtasks`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title, weight }) });
       const data = await res.json();
       await fetchSubtasks();
+      // fetch parent task and broadcast update so project detail can refresh
+      try {
+        const tRes = await fetch(`${API_URL}/tasks/${taskId}`);
+        if (tRes.ok) {
+          const taskData = await tRes.json();
+          if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('task:updated', { detail: taskData }));
+        }
+      } catch (e) {
+        // non-fatal
+      }
       return data;
     } catch (e) {
       await fetchSubtasks();
@@ -78,6 +88,16 @@ export default function useSubtasks(taskId: number | string | null) {
     try {
       const res = await fetch(`${API_URL}/subtasks/${id}`, { method: 'DELETE' });
       const data = await res.json();
+      // fetch parent task and broadcast update so project detail can refresh
+      try {
+        const tRes = await fetch(`${API_URL}/tasks/${taskId}`);
+        if (tRes.ok) {
+          const taskData = await tRes.json();
+          if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('task:updated', { detail: taskData }));
+        }
+      } catch (e) {
+        // non-fatal
+      }
       return data;
     } catch (e) {
       setItems(before);

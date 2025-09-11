@@ -32,23 +32,32 @@ export function useApiTasks(projectId) {
     });
     const newTask = await res.json();
     setTasks(prev => [...prev, newTask]);
+  if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('task:updated', { detail: newTask }));
     return newTask;
   };
 
   // Update task
   const updateTask = async (id, updates) => {
-    await fetch(`${API_URL}/tasks/${id}`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(updates)
-    });
-    setTasks(prev => prev.map(t => t.id === id ? { ...t, ...updates } : t));
+    try {
+      const res = await fetch(`${API_URL}/tasks/${id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(updates)
+      });
+      const payload = await res.json();
+      const task = payload && payload.task ? payload.task : { id, ...updates };
+      setTasks(prev => prev.map(t => t.id === id ? { ...t, ...task } : t));
+      if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('task:updated', { detail: task }));
+    } catch (e) {
+      console.warn('Failed to update task', e);
+    }
   };
 
   // Delete task
   const deleteTask = async (id) => {
     await fetch(`${API_URL}/tasks/${id}`, { method: 'DELETE' });
     setTasks(prev => prev.filter(t => t.id !== id));
+  if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('task:updated', { detail: { id } }));
   };
 
   // Listen for global updates from subtasks toggles

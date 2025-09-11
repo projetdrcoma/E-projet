@@ -268,7 +268,22 @@ app.post('/tasks', (req, res) => {
   const { projectId, name, description, phase, progress, dueDate, actualStartDate, actualEndDate, assignee, autoComputeProgress } = req.body;
   const stmt = db.prepare('INSERT INTO tasks (projectId, name, description, phase, progress, dueDate, actualStartDate, actualEndDate, assignee, autoComputeProgress) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
   const info = stmt.run(projectId, name, description, phase, progress, dueDate, actualStartDate, actualEndDate, assignee, autoComputeProgress == null ? 1 : (autoComputeProgress ? 1 : 0));
-  res.json({ id: info.lastInsertRowid, projectId, name, description, phase, progress, dueDate, actualStartDate, actualEndDate, assignee, autoComputeProgress: autoComputeProgress == null ? 1 : (autoComputeProgress ? 1 : 0) });
+  const created = { id: info.lastInsertRowid, projectId, name, description, phase, progress, dueDate, actualStartDate, actualEndDate, assignee, autoComputeProgress: autoComputeProgress == null ? 1 : (autoComputeProgress ? 1 : 0) };
+  // compute and record project-level progress after creating the task
+  try {
+    if (projectId) {
+      const tasksForProject = db.prepare('SELECT COALESCE(progress,0) as progress FROM tasks WHERE projectId = ?').all(projectId);
+      if (tasksForProject && tasksForProject.length > 0) {
+        const sum = tasksForProject.reduce((s, t) => s + (t.progress || 0), 0);
+        const projectProgress = Math.round(sum / tasksForProject.length);
+        const today = new Date().toISOString().split('T')[0];
+        db.prepare('INSERT INTO progress_history (projectId, date, progress, note) VALUES (?, ?, ?, ?)').run(projectId, today, projectProgress, `Création task ${info.lastInsertRowid}`);
+      }
+    }
+  } catch (e) {
+    console.warn('Failed to insert project progress point after task create', e);
+  }
+  res.json(created);
 });
 
 app.get('/tasks', (req, res) => {
@@ -293,10 +308,29 @@ app.get('/tasks/:id', (req, res) => {
 app.put('/tasks/:id', (req, res) => {
   const id = req.params.id;
   const { name, description, phase, progress, dueDate, actualStartDate, actualEndDate, assignee, autoComputeProgress } = req.body;
+  // fetch existing task to detect progress changes
+  const before = db.prepare('SELECT * FROM tasks WHERE id = ?').get(id);
   const stmt = db.prepare('UPDATE tasks SET name = ?, description = ?, phase = ?, progress = ?, dueDate = ?, actualStartDate = ?, actualEndDate = ?, assignee = ?, autoComputeProgress = COALESCE(?, autoComputeProgress) WHERE id = ?');
   const info = stmt.run(name, description, phase, progress, dueDate, actualStartDate, actualEndDate, assignee, autoComputeProgress == null ? null : (autoComputeProgress ? 1 : 0), id);
   if (info.changes > 0) {
-    res.json({ success: true });
+    // if progress changed, record a project-level progress point
+    try {
+      const updated = db.prepare('SELECT * FROM tasks WHERE id = ?').get(id);
+      if (updated && updated.projectId) {
+        // compute current project average and insert a point so the project's evolution reflects this change
+        const tasksForProject = db.prepare('SELECT COALESCE(progress,0) as progress FROM tasks WHERE projectId = ?').all(updated.projectId);
+        if (tasksForProject && tasksForProject.length > 0) {
+          const sum = tasksForProject.reduce((s, t) => s + (t.progress || 0), 0);
+          const projectProgress = Math.round(sum / tasksForProject.length);
+          const today = new Date().toISOString().split('T')[0];
+          db.prepare('INSERT INTO progress_history (projectId, date, progress, note) VALUES (?, ?, ?, ?)').run(updated.projectId, today, projectProgress, `Mise à jour depuis task ${id}`);
+        }
+      }
+    } catch (e) {
+      console.warn('Failed to insert progress_history on task update', e);
+    }
+  const updatedTask = db.prepare('SELECT * FROM tasks WHERE id = ?').get(id);
+  res.json({ success: true, task: updatedTask });
   } else {
     res.status(404).json({ error: 'Tâche non trouvée' });
   }
@@ -304,8 +338,23 @@ app.put('/tasks/:id', (req, res) => {
 
 app.delete('/tasks/:id', (req, res) => {
   const id = req.params.id;
+  // fetch the task to know its projectId
+  const task = db.prepare('SELECT * FROM tasks WHERE id = ?').get(id);
   const info = db.prepare('DELETE FROM tasks WHERE id = ?').run(id);
   if (info.changes > 0) {
+    try {
+      if (task && task.projectId) {
+        const tasksForProject = db.prepare('SELECT COALESCE(progress,0) as progress FROM tasks WHERE projectId = ?').all(task.projectId);
+        if (tasksForProject && tasksForProject.length > 0) {
+          const sum = tasksForProject.reduce((s, t) => s + (t.progress || 0), 0);
+          const projectProgress = Math.round(sum / tasksForProject.length);
+          const today = new Date().toISOString().split('T')[0];
+          db.prepare('INSERT INTO progress_history (projectId, date, progress, note) VALUES (?, ?, ?, ?)').run(task.projectId, today, projectProgress, `Recalcul projet suite suppression task ${id}`);
+        }
+      }
+    } catch (e) {
+      console.warn('Error recalculating project progress after task delete', e);
+    }
     res.json({ success: true });
   } else {
     res.status(404).json({ error: 'Tâche non trouvée' });
@@ -350,19 +399,63 @@ app.patch('/subtasks/:id', (req, res) => {
     if (task && (task.autoComputeProgress == null || task.autoComputeProgress === 1)) {
       db.prepare('UPDATE tasks SET progress = ? WHERE id = ?').run(newProgress, existing.taskId);
       if (task && task.projectId) {
-        db.prepare('INSERT INTO progress_history (projectId, date, progress, note) VALUES (?, ?, ?, ?)').run(task.projectId, new Date().toISOString(), newProgress, `Recalcul depuis sous-tâches de task ${existing.taskId}`);
+        // compute project-level progress as average of its tasks
+        const tasksForProject = db.prepare('SELECT COALESCE(progress,0) as progress FROM tasks WHERE projectId = ?').all(task.projectId);
+        if (tasksForProject && tasksForProject.length > 0) {
+          const sum = tasksForProject.reduce((s, t) => s + (t.progress || 0), 0);
+          const projectProgress = Math.round(sum / tasksForProject.length);
+          const today = new Date().toISOString().split('T')[0];
+          db.prepare('INSERT INTO progress_history (projectId, date, progress, note) VALUES (?, ?, ?, ?)').run(task.projectId, today, projectProgress, `Recalcul projet depuis sous-tâches de task ${existing.taskId}`);
+        }
       }
     }
   }
 
   res.json({ success: true, newProgress });
+  // also return updated parent task for convenience
+  try {
+    const parentTask = db.prepare('SELECT * FROM tasks WHERE id = ?').get(existing.taskId);
+    if (parentTask) {
+      res.json({ success: true, newProgress, task: parentTask });
+    }
+  } catch (e) {
+    // ignore
+  }
 });
 
 app.delete('/subtasks/:id', (req, res) => {
   const id = req.params.id;
+  // find parent task before deletion
+  const sub = db.prepare('SELECT * FROM subtasks WHERE id = ?').get(id);
   const info = db.prepare('DELETE FROM subtasks WHERE id = ?').run(id);
-  if (info.changes > 0) res.json({ success: true });
-  else res.status(404).json({ error: 'Sous-tâche non trouvée' });
+  if (info.changes > 0) {
+    // if we had a parent task, recalc its progress and project-level history
+    try {
+      if (sub && sub.taskId) {
+        const subtasks = db.prepare('SELECT * FROM subtasks WHERE taskId = ?').all(sub.taskId);
+        let newProgress = 0;
+        if (subtasks.length > 0) {
+          const totalWeight = subtasks.reduce((s, it) => s + (it.weight || 1), 0);
+          const weightedDone = subtasks.reduce((s, it) => s + ((it.isDone ? 1 : 0) * (it.weight || 1)), 0);
+          newProgress = Math.round((weightedDone / totalWeight) * 100);
+        }
+        db.prepare('UPDATE tasks SET progress = ? WHERE id = ?').run(newProgress, sub.taskId);
+        const task = db.prepare('SELECT * FROM tasks WHERE id = ?').get(sub.taskId);
+        if (task && task.projectId) {
+          const tasksForProject = db.prepare('SELECT COALESCE(progress,0) as progress FROM tasks WHERE projectId = ?').all(task.projectId);
+          if (tasksForProject && tasksForProject.length > 0) {
+            const sum = tasksForProject.reduce((s, t) => s + (t.progress || 0), 0);
+            const projectProgress = Math.round(sum / tasksForProject.length);
+            const today = new Date().toISOString().split('T')[0];
+            db.prepare('INSERT INTO progress_history (projectId, date, progress, note) VALUES (?, ?, ?, ?)').run(task.projectId, today, projectProgress, `Recalcul projet suite suppression sous-tâche ${id}`);
+          }
+        }
+      }
+    } catch (e) {
+      console.warn('Error recalculating after subtask delete', e);
+    }
+    res.json({ success: true });
+  } else res.status(404).json({ error: 'Sous-tâche non trouvée' });
 });
 
 // --- Task reminders (historique des relances) ---
