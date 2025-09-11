@@ -5,6 +5,8 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Progress } from '@/components/ui/progress';
 import { Plus, Edit, Trash2, CheckCircle, Circle } from 'lucide-react';
+import SubtaskList from './SubtaskList';
+import TaskReminders from './TaskReminders';
 import { Project, Task, SubTask, TaskPhase } from '../types/project';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
@@ -70,6 +72,7 @@ export function TaskList({ project }: TaskListProps) {
   const { toast } = useToast();
   const [isTaskDialogOpen, setIsTaskDialogOpen] = useState(false);
   const [editingTask, setEditingTask] = useState<Task | null>(null);
+  const [expandedTaskId, setExpandedTaskId] = useState<number | null>(null);
   const [taskForm, setTaskForm] = useState<{
     name: string;
     description: string;
@@ -274,32 +277,17 @@ export function TaskList({ project }: TaskListProps) {
                     </div>
                   )}
                 </div>
-                {task.subTasks && task.subTasks.length > 0 && (
-                  <div className="space-y-2">
-                    <h4 className="text-sm font-medium">Sous-tâches:</h4>
-                    <div className="space-y-1">
-                      {task.subTasks.map((subTask) => (
-                        <div key={subTask.id} className="flex items-center gap-2">
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            className="h-6 w-6 p-0"
-                            onClick={() => handleToggleSubTask(task.id, subTask.id)}
-                          >
-                            {subTask.completed ? (
-                              <CheckCircle className="h-4 w-4 text-green-600" />
-                            ) : (
-                              <Circle className="h-4 w-4 text-muted-foreground" />
-                            )}
-                          </Button>
-                          <span className={`text-sm ${subTask.completed ? 'line-through text-muted-foreground' : ''}`}>
-                            {subTask.name}
-                          </span>
-                        </div>
-                      ))}
+                <div>
+                  <button className="text-sm text-primary underline" onClick={() => setExpandedTaskId(expandedTaskId === task.id ? null : task.id)}>
+                    {expandedTaskId === task.id ? 'Masquer les sous-tâches' : 'Afficher les sous-tâches'}
+                  </button>
+                  {expandedTaskId === task.id ? (
+                    <div className="mt-3">
+                      <SubtaskList taskId={task.id} />
+                      <TaskReminders taskId={task.id} />
                     </div>
-                  </div>
-                )}
+                  ) : null}
+                </div>
               </CardContent>
             </Card>
           ))}

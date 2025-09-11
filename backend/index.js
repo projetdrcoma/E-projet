@@ -48,6 +48,13 @@ db.prepare(`CREATE TABLE IF NOT EXISTS tasks (
   FOREIGN KEY(projectId) REFERENCES projects(id)
 )`).run();
 
+// Ensure tasks has autoComputeProgress column (safe add)
+try {
+  db.prepare('ALTER TABLE tasks ADD COLUMN autoComputeProgress INTEGER DEFAULT 1').run();
+} catch (e) {
+  // ignore if column exists
+}
+
 // Table evolutions
 db.prepare(`CREATE TABLE IF NOT EXISTS evolutions (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -92,6 +99,30 @@ db.prepare(`CREATE TABLE IF NOT EXISTS progress_history (
   progress INTEGER,
   note TEXT,
   FOREIGN KEY(projectId) REFERENCES projects(id)
+)`).run();
+
+// Table subtasks
+db.prepare(`CREATE TABLE IF NOT EXISTS subtasks (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  taskId INTEGER NOT NULL,
+  title TEXT NOT NULL,
+  description TEXT,
+  isDone INTEGER NOT NULL DEFAULT 0,
+  weight REAL DEFAULT 1.0,
+  createdAt TEXT DEFAULT CURRENT_TIMESTAMP,
+  updatedAt TEXT,
+  FOREIGN KEY(taskId) REFERENCES tasks(id) ON DELETE CASCADE
+)`).run();
+
+// Table task_reminders (historique des relances)
+db.prepare(`CREATE TABLE IF NOT EXISTS task_reminders (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  taskId INTEGER NOT NULL,
+  reminderDate TEXT NOT NULL,
+  note TEXT,
+  createdBy TEXT,
+  createdAt TEXT DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY(taskId) REFERENCES tasks(id) ON DELETE CASCADE
 )`).run();
 
 // --- Projects CRUD ---
@@ -234,10 +265,10 @@ app.get('/projects/:id/details', (req, res) => {
 
 // --- Tasks CRUD ---
 app.post('/tasks', (req, res) => {
-  const { projectId, name, description, phase, progress, dueDate, actualStartDate, actualEndDate, assignee } = req.body;
-  const stmt = db.prepare('INSERT INTO tasks (projectId, name, description, phase, progress, dueDate, actualStartDate, actualEndDate, assignee) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)');
-  const info = stmt.run(projectId, name, description, phase, progress, dueDate, actualStartDate, actualEndDate, assignee);
-  res.json({ id: info.lastInsertRowid, projectId, name, description, phase, progress, dueDate, actualStartDate, actualEndDate, assignee });
+  const { projectId, name, description, phase, progress, dueDate, actualStartDate, actualEndDate, assignee, autoComputeProgress } = req.body;
+  const stmt = db.prepare('INSERT INTO tasks (projectId, name, description, phase, progress, dueDate, actualStartDate, actualEndDate, assignee, autoComputeProgress) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+  const info = stmt.run(projectId, name, description, phase, progress, dueDate, actualStartDate, actualEndDate, assignee, autoComputeProgress == null ? 1 : (autoComputeProgress ? 1 : 0));
+  res.json({ id: info.lastInsertRowid, projectId, name, description, phase, progress, dueDate, actualStartDate, actualEndDate, assignee, autoComputeProgress: autoComputeProgress == null ? 1 : (autoComputeProgress ? 1 : 0) });
 });
 
 app.get('/tasks', (req, res) => {
@@ -251,11 +282,19 @@ app.get('/tasks', (req, res) => {
   }
 });
 
+// Get single task by id
+app.get('/tasks/:id', (req, res) => {
+  const id = req.params.id;
+  const task = db.prepare('SELECT * FROM tasks WHERE id = ?').get(id);
+  if (task) res.json(task);
+  else res.status(404).json({ error: 'Tâche non trouvée' });
+});
+
 app.put('/tasks/:id', (req, res) => {
   const id = req.params.id;
-  const { name, description, phase, progress, dueDate, actualStartDate, actualEndDate, assignee } = req.body;
-  const stmt = db.prepare('UPDATE tasks SET name = ?, description = ?, phase = ?, progress = ?, dueDate = ?, actualStartDate = ?, actualEndDate = ?, assignee = ? WHERE id = ?');
-  const info = stmt.run(name, description, phase, progress, dueDate, actualStartDate, actualEndDate, assignee, id);
+  const { name, description, phase, progress, dueDate, actualStartDate, actualEndDate, assignee, autoComputeProgress } = req.body;
+  const stmt = db.prepare('UPDATE tasks SET name = ?, description = ?, phase = ?, progress = ?, dueDate = ?, actualStartDate = ?, actualEndDate = ?, assignee = ?, autoComputeProgress = COALESCE(?, autoComputeProgress) WHERE id = ?');
+  const info = stmt.run(name, description, phase, progress, dueDate, actualStartDate, actualEndDate, assignee, autoComputeProgress == null ? null : (autoComputeProgress ? 1 : 0), id);
   if (info.changes > 0) {
     res.json({ success: true });
   } else {
@@ -271,6 +310,81 @@ app.delete('/tasks/:id', (req, res) => {
   } else {
     res.status(404).json({ error: 'Tâche non trouvée' });
   }
+});
+
+// --- Subtasks CRUD ---
+app.get('/tasks/:id/subtasks', (req, res) => {
+  const id = req.params.id;
+  const rows = db.prepare('SELECT * FROM subtasks WHERE taskId = ? ORDER BY id ASC').all(id);
+  res.json(rows);
+});
+
+app.post('/tasks/:id/subtasks', (req, res) => {
+  const taskId = req.params.id;
+  const { title, description, weight } = req.body;
+  const stmt = db.prepare('INSERT INTO subtasks (taskId, title, description, weight) VALUES (?, ?, ?, ?)');
+  const info = stmt.run(taskId, title, description || null, weight || 1.0);
+  res.json({ id: info.lastInsertRowid, taskId, title, description, weight: weight || 1.0 });
+});
+
+// toggle or update subtask
+app.patch('/subtasks/:id', (req, res) => {
+  const id = req.params.id;
+  const { title, description, isDone, weight } = req.body;
+  const existing = db.prepare('SELECT * FROM subtasks WHERE id = ?').get(id);
+  if (!existing) return res.status(404).json({ error: 'Sous-tâche non trouvée' });
+  const stmt = db.prepare('UPDATE subtasks SET title = COALESCE(?, title), description = COALESCE(?, description), isDone = COALESCE(?, isDone), weight = COALESCE(?, weight), updatedAt = ? WHERE id = ?');
+  const updatedAt = new Date().toISOString();
+  stmt.run(title, description, isDone, weight, updatedAt, id);
+
+  // Recalculate parent task progress: simple percent of completed subtasks
+  const subtasks = db.prepare('SELECT * FROM subtasks WHERE taskId = ?').all(existing.taskId);
+  let newProgress = null;
+  if (subtasks.length > 0) {
+    // weighted calculation
+    const totalWeight = subtasks.reduce((s, it) => s + (it.weight || 1), 0);
+    const weightedDone = subtasks.reduce((s, it) => s + ((it.isDone ? 1 : 0) * (it.weight || 1)), 0);
+    newProgress = Math.round((weightedDone / totalWeight) * 100);
+    // Only update task.progress if autoComputeProgress is enabled
+    const task = db.prepare('SELECT * FROM tasks WHERE id = ?').get(existing.taskId);
+    if (task && (task.autoComputeProgress == null || task.autoComputeProgress === 1)) {
+      db.prepare('UPDATE tasks SET progress = ? WHERE id = ?').run(newProgress, existing.taskId);
+      if (task && task.projectId) {
+        db.prepare('INSERT INTO progress_history (projectId, date, progress, note) VALUES (?, ?, ?, ?)').run(task.projectId, new Date().toISOString(), newProgress, `Recalcul depuis sous-tâches de task ${existing.taskId}`);
+      }
+    }
+  }
+
+  res.json({ success: true, newProgress });
+});
+
+app.delete('/subtasks/:id', (req, res) => {
+  const id = req.params.id;
+  const info = db.prepare('DELETE FROM subtasks WHERE id = ?').run(id);
+  if (info.changes > 0) res.json({ success: true });
+  else res.status(404).json({ error: 'Sous-tâche non trouvée' });
+});
+
+// --- Task reminders (historique des relances) ---
+app.get('/tasks/:id/reminders', (req, res) => {
+  const id = req.params.id;
+  const rows = db.prepare('SELECT * FROM task_reminders WHERE taskId = ? ORDER BY createdAt DESC').all(id);
+  res.json(rows);
+});
+
+app.post('/tasks/:id/reminders', (req, res) => {
+  const taskId = req.params.id;
+  const { reminderDate, note, createdBy } = req.body;
+  const stmt = db.prepare('INSERT INTO task_reminders (taskId, reminderDate, note, createdBy) VALUES (?, ?, ?, ?)');
+  const info = stmt.run(taskId, reminderDate, note || null, createdBy || null);
+  res.json({ id: info.lastInsertRowid, taskId, reminderDate, note, createdBy });
+});
+
+app.delete('/tasks/:id/reminders/:rid', (req, res) => {
+  const rid = req.params.rid;
+  const info = db.prepare('DELETE FROM task_reminders WHERE id = ?').run(rid);
+  if (info.changes > 0) res.json({ success: true });
+  else res.status(404).json({ error: 'Relance non trouvée' });
 });
 
 // --- Progress history CRUD ---

@@ -51,5 +51,16 @@ export function useApiTasks(projectId) {
     setTasks(prev => prev.filter(t => t.id !== id));
   };
 
+  // Listen for global updates from subtasks toggles
+  useEffect(() => {
+    const handler = (e: any) => {
+      const task = e?.detail;
+      if (!task) return;
+      setTasks(prev => prev.map(t => t.id === task.id ? { ...t, ...task } : t));
+    };
+    window.addEventListener('task:updated', handler as EventListener);
+    return () => window.removeEventListener('task:updated', handler as EventListener);
+  }, []);
+
   return { tasks, loading, error, createTask, updateTask, deleteTask };
 }
