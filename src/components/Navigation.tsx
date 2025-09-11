@@ -1,0 +1,50 @@
+import { Link, useLocation } from 'react-router-dom';
+import { Button } from '@/components/ui/button';
+import { BarChart3, FolderOpen, Plus } from 'lucide-react';
+
+export function Navigation() {
+  const location = useLocation();
+
+  return (
+    <nav className="bg-card border-b border-border px-6 py-4">
+      <div className="flex items-center justify-between max-w-7xl mx-auto">
+        <div className="flex items-center space-x-6">
+          <Link to="/" className="text-xl font-bold text-foreground">
+            Gestion de Projets
+          </Link>
+          
+          <div className="flex items-center space-x-4">
+            <Link to="/">
+              <Button 
+                variant={location.pathname === '/' ? 'default' : 'ghost'}
+                size="sm"
+                className="flex items-center gap-2"
+              >
+                <BarChart3 className="h-4 w-4" />
+                Tableau de bord
+              </Button>
+            </Link>
+            
+            <Link to="/projects">
+              <Button 
+                variant={location.pathname === '/projects' ? 'default' : 'ghost'}
+                size="sm"
+                className="flex items-center gap-2"
+              >
+                <FolderOpen className="h-4 w-4" />
+                Projets
+              </Button>
+            </Link>
+          </div>
+        </div>
+
+        <Link to="/projects/new">
+          <Button className="flex items-center gap-2">
+            <Plus className="h-4 w-4" />
+            Nouveau Projet
+          </Button>
+        </Link>
+      </div>
+    </nav>
+  );
+}

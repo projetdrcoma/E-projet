@@ -1,0 +1,55 @@
+import { useState, useEffect } from 'react';
+
+const API_URL = 'http://localhost:3001';
+
+export function useApiTasks(projectId) {
+  const [tasks, setTasks] = useState([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState(null);
+
+  // Fetch tasks
+  useEffect(() => {
+    if (!projectId) return;
+    setLoading(true);
+    fetch(`${API_URL}/tasks?projectId=${projectId}`)
+      .then(res => res.json())
+      .then(data => {
+        setTasks(data);
+        setLoading(false);
+      })
+      .catch(e => {
+        setError(e);
+        setLoading(false);
+      });
+  }, [projectId]);
+
+  // Create task
+  const createTask = async (task) => {
+    const res = await fetch(`${API_URL}/tasks`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(task)
+    });
+    const newTask = await res.json();
+    setTasks(prev => [...prev, newTask]);
+    return newTask;
+  };
+
+  // Update task
+  const updateTask = async (id, updates) => {
+    await fetch(`${API_URL}/tasks/${id}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(updates)
+    });
+    setTasks(prev => prev.map(t => t.id === id ? { ...t, ...updates } : t));
+  };
+
+  // Delete task
+  const deleteTask = async (id) => {
+    await fetch(`${API_URL}/tasks/${id}`, { method: 'DELETE' });
+    setTasks(prev => prev.filter(t => t.id !== id));
+  };
+
+  return { tasks, loading, error, createTask, updateTask, deleteTask };
+}
