@@ -391,6 +391,88 @@ app.get('/projects/:id/details', (req, res) => {
   });
 });
 
+// Lightweight summary endpoint used by the Project Summary page
+app.get('/projects/:id/summary', (req, res) => {
+  const id = Number(req.params.id);
+  const project = db.prepare('SELECT * FROM projects WHERE id = ?').get(id);
+  if (!project) return res.status(404).json({ error: 'Projet non trouvé' });
+
+  const from = req.query.from ? String(req.query.from) : null;
+  const to = req.query.to ? String(req.query.to) : null;
+  const assignee = req.query.assignee ? String(req.query.assignee) : null;
+  const phase = req.query.phase ? String(req.query.phase) : null;
+
+  // fetch tasks and progress history
+  let tasks = db.prepare('SELECT * FROM tasks WHERE projectId = ?').all(id);
+  const progressHistory = db.prepare('SELECT * FROM progress_history WHERE projectId = ? ORDER BY date ASC').all(id);
+
+  const slippages = db.prepare('SELECT * FROM slippages WHERE projectId = ? ORDER BY dateRecorded ASC').all(id);
+
+  // helper to apply date range filter (inclusive)
+  const inRange = (dateStr) => {
+    if (!dateStr) return false;
+    const d = new Date(dateStr);
+    if (isNaN(d.getTime())) return false;
+    if (from) {
+      const f = new Date(String(from)); if (d < f) return false;
+    }
+    if (to) {
+      const t = new Date(String(to)); if (d > t) return false;
+    }
+    return true;
+  };
+
+  // optional filters
+  if (assignee) tasks = tasks.filter(t => (t.assignee || '') === assignee);
+  if (phase) tasks = tasks.filter(t => (t.phase || '') === phase);
+
+  const realized = tasks.filter(t => t.actualEndDate && inRange(t.actualEndDate));
+  // inProgress should be tasks that have started (progress > 0) but not finished (<100)
+  const inProgress = tasks.filter(t => (Number(t.progress || 0) > 0 && Number(t.progress || 0) < 100) && t.dueDate && inRange(t.dueDate));
+  // upcoming are tasks not started yet (progress === 0)
+  const upcoming = tasks.filter(t => (Number(t.progress || 0) === 0) && ((t.actualStartDate && inRange(t.actualStartDate)) || (project.plannedStartDate && inRange(project.plannedStartDate))));
+
+  // prepare chartData using existing progressHistory; include slippages so summary has glissement info
+  res.json({ project, chartData: progressHistory, realized, inProgress, upcoming, slippages });
+});
+
+// Server-side PDF export using Puppeteer (optional - requires puppeteer installed)
+app.post('/projects/:id/summary/pdf', async (req, res) => {
+  const id = Number(req.params.id);
+  const { from, to, assignee, phase, html } = req.body || {};
+  const project = db.prepare('SELECT * FROM projects WHERE id = ?').get(id);
+  if (!project) return res.status(404).json({ error: 'Projet non trouvé' });
+
+  // If client provided an HTML snapshot, prefer using it for faithful rendering.
+  let contentHtml = html;
+  if (!contentHtml) {
+    // build minimal HTML from data - consumer can provide better snapshot
+    const tasks = db.prepare('SELECT * FROM tasks WHERE projectId = ?').all(id);
+    contentHtml = `<html><head><meta charset="utf-8"><style>body{font-family:Arial,Helvetica,sans-serif}</style></head><body>`;
+    contentHtml += `<h1>${project.name}</h1>`;
+    contentHtml += `<h3>Résumé rapide</h3>`;
+    contentHtml += `<h4>Réalisés</h4><ul>${tasks.filter(t=>t.actualEndDate).map(t=>`<li>${t.name} - ${t.actualEndDate}</li>`).join('')}</ul>`;
+    contentHtml += `</body></html>`;
+  }
+
+  try {
+    // dynamic import to avoid hard dependency if not installed
+    const puppeteer = await import('puppeteer');
+    const browser = await puppeteer.launch({ args: ['--no-sandbox', '--disable-setuid-sandbox'] });
+    const page = await browser.newPage();
+    await page.setContent(contentHtml, { waitUntil: 'networkidle0' });
+    const pdfBuffer = await page.pdf({ format: 'A4', printBackground: true });
+    await browser.close();
+
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="project_${id}_summary.pdf"`);
+    res.send(pdfBuffer);
+  } catch (e) {
+    console.error('PDF generation failed', e);
+    res.status(500).json({ error: 'PDF generation failed, ensure puppeteer is installed on the server' });
+  }
+});
+
 // Serve XLSX template for bulk task import
 app.get('/db/template', (req, res) => {
   const { projectId } = req.query;

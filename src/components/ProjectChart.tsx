@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, LabelList, ReferenceLine, ReferenceArea } from 'recharts';
 
-export function ProjectChart({ project, selectedSlippageId }: { project: any; selectedSlippageId?: number | null }) {
+export function ProjectChart({ project, selectedSlippageId, showMetrics = false }: { project: any; selectedSlippageId?: number | null; showMetrics?: boolean }) {
   if (!project) return null;
   const progressHistory = project.progressHistory || [];
   const slippages = project.slippages || [];
@@ -202,8 +202,6 @@ export function ProjectChart({ project, selectedSlippageId }: { project: any; se
     }
   });
 
-  const [showDebug, setShowDebug] = useState(false);
-
   return (
     <div className="w-full h-96">
       <ResponsiveContainer width="100%" height="100%">
@@ -262,16 +260,115 @@ export function ProjectChart({ project, selectedSlippageId }: { project: any; se
           </Line>
         </LineChart>
       </ResponsiveContainer>
-      <div className="mt-2">
-        <button type="button" onClick={() => setShowDebug(s => !s)} className="px-2 py-1 text-sm border rounded">
-          {showDebug ? 'Masquer debug' : 'Afficher debug'}
-        </button>
-        {showDebug && (
-          <pre className="mt-2 p-2 bg-gray-100 text-xs overflow-auto" style={{ maxHeight: 240 }}>
-            {JSON.stringify(chartData, null, 2)}
-          </pre>
-        )}
-      </div>
+      {/* debug UI removed - chart now matches details page behavior */}
+
+      {/* Additional metrics and slippage details below the chart (shown only when showMetrics true) */}
+      {showMetrics ? (
+        <div className="mt-4 p-4 bg-white border rounded">
+        {/* Compute some metrics */}
+        {
+          (() => {
+            // current progress is the last known real progress up to today
+            const todayKeyLocal = isoKey(new Date());
+            let currentProgress = 0;
+            for (let i = chartData.length - 1; i >= 0; i--) {
+              const it = chartData[i];
+              if (it.dateKey <= todayKeyLocal && it['Progrès Réel'] != null) {
+                currentProgress = Number(it['Progrès Réel']);
+                break;
+              }
+            }
+
+            // consumed delay: days elapsed since planned end if past, otherwise days from plannedStart to today vs planned duration
+            const now = new Date();
+            const plannedDurationDays = Math.max(1, Math.ceil((endDate.getTime() - startDate.getTime()) / msPerDay));
+            const elapsedDaysSinceStart = Math.max(0, Math.ceil((now.getTime() - startDate.getTime()) / msPerDay));
+            const consumedDelayDays = Math.max(0, Math.ceil((now.getTime() - endDate.getTime()) / msPerDay));
+
+            // average delivery duration: compute average actual duration of tasks in project.tasks if available
+            let avgPlannedTaskDays: number | null = null;
+            let avgActualTaskDays: number | null = null;
+            if (project.tasks && project.tasks.length > 0) {
+              let plannedSum = 0;
+              let actualSum = 0;
+              let actualCount = 0;
+              project.tasks.forEach((t: any) => {
+                if (t.plannedStartDate && t.plannedEndDate) {
+                  const ps = new Date(t.plannedStartDate);
+                  const pe = new Date(t.plannedEndDate);
+                  if (!isNaN(ps.getTime()) && !isNaN(pe.getTime())) plannedSum += Math.max(0, Math.ceil((pe.getTime() - ps.getTime()) / msPerDay));
+                }
+                if (t.actualStartDate && t.actualEndDate) {
+                  const aS = new Date(t.actualStartDate);
+                  const aE = new Date(t.actualEndDate);
+                  if (!isNaN(aS.getTime()) && !isNaN(aE.getTime())) {
+                    actualSum += Math.max(0, Math.ceil((aE.getTime() - aS.getTime()) / msPerDay));
+                    actualCount += 1;
+                  }
+                }
+              });
+              if (plannedSum > 0) avgPlannedTaskDays = Math.round((plannedSum / project.tasks.length) * 10) / 10;
+              if (actualCount > 0) avgActualTaskDays = Math.round((actualSum / actualCount) * 10) / 10;
+            }
+
+            // Build slippage list with days
+            const slippageDetails = (slippages || []).map((s: any) => {
+              const orig = s.origEndDate ? new Date(s.origEndDate) : endDate;
+              const n = s.newEndDate ? new Date(s.newEndDate) : null;
+              const days = n ? Math.max(0, Math.ceil((n.getTime() - orig.getTime()) / msPerDay)) : 0;
+              return {
+                id: s.id,
+                title: s.title || s.reason || 'Glissement',
+                orig: orig,
+                newEnd: n,
+                days,
+              };
+            });
+
+            return (
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div>
+                  <h4 className="text-sm font-semibold">Taux d'avancement actuel</h4>
+                  <div className="text-2xl font-bold">{currentProgress}%</div>
+                  <div className="text-xs text-muted-foreground">(valeur réelle au {formatLabel(new Date())})</div>
+                </div>
+                <div>
+                  <h4 className="text-sm font-semibold">Délai consommé</h4>
+                  <div className="text-2xl font-bold">{consumedDelayDays} j</div>
+                  <div className="text-xs text-muted-foreground">Durée planifiée: {plannedDurationDays} j · Écoulés depuis le début: {elapsedDaysSinceStart} j</div>
+                </div>
+                <div>
+                  <h4 className="text-sm font-semibold">Durée moyenne de livraison</h4>
+                  <div className="text-base">
+                    <div>Planifié: {avgPlannedTaskDays != null ? `${avgPlannedTaskDays} j` : '—'}</div>
+                    <div>Réel: {avgActualTaskDays != null ? `${avgActualTaskDays} j` : '—'}</div>
+                  </div>
+                  <div className="text-xs text-muted-foreground">(moyenne par tâche sur les tâches ayant des dates)</div>
+                </div>
+                <div className="md:col-span-3">
+                  <h4 className="text-sm font-semibold mt-2">Glissements</h4>
+                  {slippageDetails.length === 0 ? (
+                    <div className="text-xs text-muted-foreground">Aucun glissement enregistré</div>
+                  ) : (
+                    <ul className="mt-2 space-y-2 text-sm">
+                      {slippageDetails.map((s: any) => (
+                        <li key={s.id} className="flex items-center justify-between p-2 border rounded">
+                          <div>
+                            <div className="font-medium">{s.title}</div>
+                            <div className="text-xs text-muted-foreground">Orig: {formatLabel(s.orig)} {s.newEnd ? `→ Fin: ${formatLabel(s.newEnd)}` : ''}</div>
+                          </div>
+                          <div className="text-sm font-semibold">{s.days} j</div>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              </div>
+            );
+          })()
+        }
+        </div>
+      ) : null}
     </div>
   );
 }

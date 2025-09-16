@@ -115,6 +115,13 @@ export default function ProjectDetail() {
               Modifier
             </Button>
           </Link>
+          <Link to={`/projects/${project.id}/summary`}>
+            <Button variant="outline">
+              {/* simple summary icon */}
+              <Calendar className="h-4 w-4 mr-2" />
+              Résumé
+            </Button>
+          </Link>
         </div>
       </div>
 
