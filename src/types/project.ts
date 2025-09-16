@@ -63,6 +63,10 @@ export interface Project {
   plannedEndDate: string;
   actualStartDate?: string;
   actualEndDate?: string;
+  // Enriched fields returned by backend for dashboard convenience
+  currentProgress?: number;
+  timeConsumed?: number;
+  overdueCount?: number;
   tasks: Task[];
   evolutions: Evolution[];
   risks: Risk[];

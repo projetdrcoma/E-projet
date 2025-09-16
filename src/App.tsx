@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Routes, Route } from "react-router-dom";
 import Dashboard from "./pages/Dashboard";
 import ProjectForm from "./pages/ProjectForm";
+import DbImport from "./pages/DbImport";
 import ProjectDetail from "./pages/ProjectDetail";
 import { Navigation } from "./components/Navigation";
 import NotFound from "./pages/NotFound";
@@ -26,6 +27,7 @@ const App = () => (
             <Route path="/projects/:id" element={<ProjectDetail />} />
             <Route path="/projects/:id/edit" element={<ProjectForm />} />
             {/* ADD ALL CUSTOM ROUTES ABOVE THE CATCH-ALL "*" ROUTE */}
+            <Route path="/db" element={<DbImport />} />
             <Route path="*" element={<NotFound />} />
           </Routes>
         </div>

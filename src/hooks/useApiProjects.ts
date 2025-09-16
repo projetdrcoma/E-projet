@@ -62,5 +62,16 @@ export function useApiProjects() {
     fetchProjects();
   }, []);
 
+  // Listen for task updates and refresh projects (so dashboard reflects changes)
+  useEffect(() => {
+    const handler = (e: any) => {
+      const payload = e?.detail;
+      // if a task was updated/created/deleted, refresh projects to update counts
+      if (payload) fetchProjects();
+    };
+    window.addEventListener('task:updated', handler as EventListener);
+    return () => window.removeEventListener('task:updated', handler as EventListener);
+  }, []);
+
   return { projects, loading, error, fetchProjects, addProject, updateProject };
 }

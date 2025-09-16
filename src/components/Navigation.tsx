@@ -35,6 +35,16 @@ export function Navigation() {
                 Projets
               </Button>
             </Link>
+            <Link to="/db">
+              <Button 
+                variant={location.pathname === '/db' ? 'default' : 'ghost'}
+                size="sm"
+                className="flex items-center gap-2"
+              >
+                <BarChart3 className="h-4 w-4" />
+                Base de Données
+              </Button>
+            </Link>
           </div>
         </div>
 

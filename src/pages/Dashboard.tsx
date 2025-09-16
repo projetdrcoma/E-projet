@@ -15,7 +15,23 @@ export default function Dashboard() {
   // Fonctions de calcul simplifiées (à adapter selon structure backend)
   const calculateProjectProgress = (project) => 0;
   const calculateTimeConsumed = (project) => 0;
-  const getOverdueTasks = (project) => 0;
+  const isTaskOverdue = (task) => {
+    if (!task || !task.dueDate) return false;
+    const due = new Date(task.dueDate);
+    const now = new Date();
+    const progress = Number(task.progress || 0);
+    if (progress < 100 && due < now) return true;
+    if (progress >= 100 && task.actualEndDate) {
+      const end = new Date(task.actualEndDate);
+      return end > due;
+    }
+    return false;
+  };
+
+  const getOverdueTasks = (project) => {
+    const tasks = project.tasks || [];
+    return tasks.filter(t => isTaskOverdue(t)).length;
+  };
   const getStatusColor = (status: string) => {
     switch (status) {
       case 'Terminé':
@@ -140,9 +156,9 @@ export default function Dashboard() {
               </TableHeader>
               <TableBody>
                 {projects.map((project) => {
-                  const progress = calculateProjectProgress(project);
-                  const timeConsumed = calculateTimeConsumed(project);
-                  const overdueTasks = getOverdueTasks(project);
+                  const progress = project.currentProgress != null ? project.currentProgress : calculateProjectProgress(project);
+                  const timeConsumed = project.timeConsumed != null ? project.timeConsumed : calculateTimeConsumed(project);
+                  const overdueTasks = project.overdueCount != null ? project.overdueCount : getOverdueTasks(project);
 
                   return (
                     <TableRow key={project.id}>

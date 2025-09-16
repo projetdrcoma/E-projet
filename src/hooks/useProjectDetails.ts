@@ -38,5 +38,29 @@ export function useProjectDetails(projectId) {
     return () => window.removeEventListener('task:updated', handler as EventListener);
   }, [projectId]);
 
+  // Periodic refresh to catch tasks that become overdue without user action
+  useEffect(() => {
+    if (!projectId) return;
+    // refresh every 5 minutes
+    const interval = setInterval(() => {
+      fetchDetails();
+    }, 1000 * 60 * 5);
+
+    // also schedule a fetch at next midnight to catch day rollover
+    const now = new Date();
+    const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+    const msUntilMidnight = tomorrow.getTime() - now.getTime();
+    const midnightTimeout = setTimeout(function midnightHandler() {
+      fetchDetails();
+      // schedule next midnight
+      setTimeout(midnightHandler, 1000 * 60 * 60 * 24);
+    }, msUntilMidnight + 1000);
+
+    return () => {
+      clearInterval(interval);
+      clearTimeout(midnightTimeout as any);
+    };
+  }, [projectId]);
+
   return { details, loading, error, fetchDetails };
 }

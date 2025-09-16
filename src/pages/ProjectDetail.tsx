@@ -13,6 +13,7 @@ import { RiskList } from '../components/RiskList';
 import { EvolutionList } from '../components/EvolutionList';
 import { ProgressList } from '../components/ProgressList';
 import { SlippageList } from '../components/SlippageList';
+import DelayStats from '../components/DelayStats';
 
 export default function ProjectDetail() {
   const { id } = useParams();
@@ -42,10 +43,22 @@ export default function ProjectDetail() {
   };
 
   // Nombre de tâches en retard
-  const getOverdueTasks = (project) => {
+  const isTaskOverdue = (task) => {
+    if (!task || !task.dueDate) return false;
+    const due = new Date(task.dueDate);
     const now = new Date();
+    const progress = Number(task.progress || 0);
+    if (progress < 100 && due < now) return true;
+    if (progress >= 100 && task.actualEndDate) {
+      const end = new Date(task.actualEndDate);
+      return end > due;
+    }
+    return false;
+  };
+
+  const getOverdueTasks = (project) => {
     const tasks = project.tasks || [];
-    return tasks.filter(task => task.dueDate && new Date(task.dueDate) < now && (task.progress || 0) < 100).length;
+    return tasks.filter(task => isTaskOverdue(task)).length;
   };
 
   if (!project) {
@@ -194,6 +207,15 @@ export default function ProjectDetail() {
         </CardHeader>
         <CardContent>
           <SlippageList projectId={id} project={project} onChange={fetchDetails} />
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Analyse des motifs de retard</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <DelayStats projectId={id} />
         </CardContent>
       </Card>
 

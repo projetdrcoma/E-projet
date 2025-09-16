@@ -25,10 +25,22 @@ export function useApiTasks(projectId) {
 
   // Create task
   const createTask = async (task) => {
+    // normalize date-only values to ISO strings (end of day for actualEndDate)
+    const normalizeDates = (obj:any) => {
+      const copy = { ...obj };
+      ['dueDate','actualStartDate','actualEndDate'].forEach(k => {
+        if (copy[k] && typeof copy[k] === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(copy[k])) {
+          // assume local midnight -> convert to ISO
+          copy[k] = new Date(copy[k]).toISOString();
+        }
+      });
+      return copy;
+    };
+    const bodyPayload = normalizeDates(task);
     const res = await fetch(`${API_URL}/tasks`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(task)
+      body: JSON.stringify(bodyPayload)
     });
     const newTask = await res.json();
     setTasks(prev => [...prev, newTask]);
@@ -39,10 +51,20 @@ export function useApiTasks(projectId) {
   // Update task
   const updateTask = async (id, updates) => {
     try {
+      const normalizeDates = (obj:any) => {
+        const copy = { ...obj };
+        ['dueDate','actualStartDate','actualEndDate'].forEach(k => {
+          if (copy[k] && typeof copy[k] === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(copy[k])) {
+            copy[k] = new Date(copy[k]).toISOString();
+          }
+        });
+        return copy;
+      };
+      const bodyPayload = normalizeDates(updates);
       const res = await fetch(`${API_URL}/tasks/${id}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(updates)
+        body: JSON.stringify(bodyPayload)
       });
       const payload = await res.json();
       const task = payload && payload.task ? payload.task : { id, ...updates };
