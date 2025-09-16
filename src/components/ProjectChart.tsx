@@ -33,26 +33,28 @@ export function ProjectChart({ project, selectedSlippageId, showMetrics = false 
     'Progrès Réel': null,
   });
 
-  // Determine chosen slippage (explicit id) or fallback to latest
-  let chosenSlippage: any = null;
-  if (selectedSlippageId) {
-    chosenSlippage = slippages.find((s: any) => Number(s.id) === Number(selectedSlippageId)) || null;
-  }
-  if (!chosenSlippage && slippages.length > 0) {
-    chosenSlippage = slippages[slippages.length - 1];
-  }
+  // Prepare slippages: parse dates, sort by new end date, and compute chained segments
+  const parsedSlippages = (slippages || []).map((s: any) => {
+    const newEnd = s.newEndDate ? new Date(s.newEndDate) : (s.newEnd ? new Date(s.newEnd) : null);
+    return { raw: s, newEnd };
+  }).filter((x: any) => x.newEnd && !isNaN(x.newEnd.getTime())).sort((a: any, b: any) => a.newEnd.getTime() - b.newEnd.getTime());
 
-  let slippageEndDate: Date | null = null;
-  if (chosenSlippage && chosenSlippage.newEndDate) {
-    const d = new Date(chosenSlippage.newEndDate);
-    if (!isNaN(d.getTime())) slippageEndDate = d;
-  }
+  // Build chained segments: start from planned end and chain through each slippage newEnd
+  const slippageSegments: Array<{ from: Date; to: Date; days: number; raw: any }> = [];
+  let prevEndForChain: Date = endDate;
+  parsedSlippages.forEach((p: any) => {
+    if (p.newEnd.getTime() > prevEndForChain.getTime()) {
+      const days = Math.max(0, Math.ceil((p.newEnd.getTime() - prevEndForChain.getTime()) / msPerDay));
+      slippageSegments.push({ from: new Date(prevEndForChain), to: new Date(p.newEnd), days, raw: p.raw });
+      prevEndForChain = p.newEnd;
+    }
+  });
 
-  // effective end date extends to slippage end if it's later than planned end
-  const effectiveEndDate = slippageEndDate && slippageEndDate.getTime() > endDate.getTime() ? slippageEndDate : endDate;
+  // last slippage end if present
+  const lastSlippageEnd = parsedSlippages.length ? parsedSlippages[parsedSlippages.length - 1].newEnd : null;
 
-  // compute slippage days (positive if slippageEndDate > planned endDate)
-  const slippageDays = slippageEndDate ? Math.max(0, Math.ceil((slippageEndDate.getTime() - endDate.getTime()) / msPerDay)) : 0;
+  // effective end date extends to last slippage end if it's later than planned end
+  const effectiveEndDate = lastSlippageEnd && lastSlippageEnd.getTime() > endDate.getTime() ? lastSlippageEnd : endDate;
 
   // Now that we know the effective end date, compute totalDays over that range
   const totalDays = Math.max(1, Math.ceil((effectiveEndDate.getTime() - startDate.getTime()) / msPerDay));
@@ -65,12 +67,14 @@ export function ProjectChart({ project, selectedSlippageId, showMetrics = false 
     'Progrès Réel': null,
   'Glissement': 0,
   'PlannedDirect': 0,
+  'GlissementLine': 0,
   });
   chartMap.set(isoKey(effectiveEndDate), {
     dateKey: isoKey(effectiveEndDate),
     dateLabel: formatLabel(effectiveEndDate),
   'Progrès Prévu': effectiveEndDate.getTime() === endDate.getTime() ? 100 : null,
     'Progrès Réel': null,
+  'GlissementLine': 100,
   });
 
   // Ensure Planning Direct is anchored at the planned end date (project.plannedEndDate) at 100%
@@ -81,22 +85,22 @@ export function ProjectChart({ project, selectedSlippageId, showMetrics = false 
     'Progrès Réel': null,
     'PlannedDirect': 100,
   });
-
-  if (slippageEndDate) {
-    const slKey = isoKey(slippageEndDate);
-    if (!chartMap.has(slKey)) {
-      chartMap.set(slKey, {
-        dateKey: slKey,
-        dateLabel: formatLabel(slippageEndDate),
+  // Add chart anchors for each slippage segment end so the X axis includes them
+  slippageSegments.forEach(seg => {
+    const key = isoKey(seg.to);
+    if (!chartMap.has(key)) {
+      chartMap.set(key, {
+        dateKey: key,
+        dateLabel: formatLabel(seg.to),
         'Progrès Prévu': null,
         'Progrès Réel': null,
         'Glissement': 100,
       });
     } else {
-      const obj = chartMap.get(slKey);
+      const obj = chartMap.get(key);
       obj['Glissement'] = 100;
     }
-  }
+  });
 
   // Merge progress history into map, calculating planned progress for those dates
   progressHistory.forEach((p: any) => {
@@ -180,6 +184,8 @@ export function ProjectChart({ project, selectedSlippageId, showMetrics = false 
     }
   });
 
+  // 'GlissementLine' is anchored at start (0) and at effectiveEndDate (100) above
+
   // Forward-fill 'Progrès Réel' so the real progress line is continuous.
   // Start from 0% at project start if no earlier real point exists.
   let lastReal: number | null = null;
@@ -221,40 +227,32 @@ export function ProjectChart({ project, selectedSlippageId, showMetrics = false 
           {/* Marqueur : fin prévue (toujours) */}
           <ReferenceLine x={formatLabel(endDate)} stroke="hsl(var(--muted-foreground))" strokeDasharray="2 2" label={{ position: 'top', value: 'Fin prévue' }} />
 
-          {/* Zone ombrée entre fin prévue et fin glissement (si glissement prolonge) */}
-          {slippageEndDate && slippageEndDate.getTime() > endDate.getTime() ? (
-            <ReferenceArea
-              x1={formatLabel(endDate)}
-              x2={formatLabel(slippageEndDate)}
-              strokeOpacity={0}
-              fill="rgba(249,115,22,0.08)"
-              label={{ position: 'insideTop', value: `${slippageDays} jours de glissement` }}
-            />
+          {/* Zone ombrée pour chaque glissement (chained segments) */}
+          {slippageSegments && slippageSegments.length > 0 ? (
+            slippageSegments.map((seg, idx) => (
+              <React.Fragment key={`seg-${idx}`}>
+                <ReferenceArea
+                  x1={formatLabel(seg.from)}
+                  x2={formatLabel(seg.to)}
+                  strokeOpacity={0}
+                  fill="rgba(249,115,22,0.08)"
+                  label={{ position: 'insideTop', value: `${seg.days} jours de glissement` }}
+                />
+                <ReferenceLine x={formatLabel(seg.to)} stroke="#f97316" strokeDasharray="2 2" label={{ position: 'top', value: `Fin glissement (${formatLabel(seg.to)})` }} />
+              </React.Fragment>
+            ))
           ) : null}
           {/* Marqueur : début prévu (toujours) */}
           <ReferenceLine x={formatLabel(startDate)} stroke="hsl(var(--muted-foreground))" strokeDasharray="2 2" label={{ position: 'top', value: 'Début prévu' }} />
 
-          {/* Marqueur : fin du glissement sélectionné (si présent) */}
-          {slippageEndDate ? (
-            <ReferenceLine x={formatLabel(slippageEndDate)} stroke="hsl(var(--warning))" strokeDasharray="2 2" label={{ position: 'top', value: 'Fin glissement' }} />
-          ) : null}
+          {/* (Fin glissement markers rendered above per segment) */}
           <YAxis domain={[0, 100]} className="text-xs" tick={{ fontSize: 12 }} label={{ value: 'Progrès (%)', angle: -90, position: 'insideLeft' }} />
           <Tooltip contentStyle={{ backgroundColor: 'hsl(var(--card))', border: '1px solid hsl(var(--border))', borderRadius: '8px', color: 'hsl(var(--card-foreground))' }} />
           <Legend />
           {/* Planning direct (début prévu -> fin prévue) */}
           <Line type="monotone" dataKey="PlannedDirect" name="Planning Direct" stroke="#3b82f6" strokeDasharray="4 4" strokeWidth={2} dot={{ fill: '#3b82f6', r: 3 }} connectNulls={true} />
-
-          {slippageEndDate ? (
-            <Line
-              type="monotone"
-              dataKey="Glissement"
-              stroke="#f97316"
-              strokeDasharray="4 4"
-              strokeWidth={2}
-              dot={{ fill: '#f97316', r: 4 }}
-              connectNulls={true}
-            />
-          ) : null}
+          {/* Glissement line (straight line from start -> last slippage end) */}
+          <Line type="linear" dataKey="GlissementLine" name="Glissement" stroke="#f97316" strokeDasharray="3 3" strokeWidth={2} dot={false} connectNulls={true} />
           <Line type="monotone" dataKey="Progrès Réel" stroke="hsl(var(--primary))" strokeWidth={1.5} dot={{ fill: 'hsl(var(--primary))', strokeWidth: 1, r: 3 }} connectNulls={true}>
             <LabelList dataKey="Progrès Réel" position="top" />
           </Line>

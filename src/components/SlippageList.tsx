@@ -19,10 +19,12 @@ export function SlippageList({ projectId, project, onChange }: { projectId: numb
   // When project loads or changes, prefill previousEndDate for create mode
   useEffect(() => {
     if (!editing) {
-      const planned = project && project.plannedEndDate ? isoFrom(project.plannedEndDate) : '';
+      // If there are existing slippages, default previousEndDate to the last slippage's new end
+      const last = items && items.length > 0 ? items[items.length - 1] : null;
+      const planned = last && last.newEndDate ? isoFrom(last.newEndDate) : (project && project.plannedEndDate ? isoFrom(project.plannedEndDate) : '');
       setForm(f => ({ ...f, previousEndDate: planned }));
     }
-  }, [project, editing]);
+  }, [project, editing, items]);
 
   const startAdd = () => {
     // Prepare form for creation (previousEndDate already set by effect)
