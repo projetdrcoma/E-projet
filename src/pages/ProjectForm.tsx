@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useApiProjects } from '../hooks/useApiProjects';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -9,6 +9,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { ArrowLeft, Save } from 'lucide-react';
 import { Project, Department, ProjectManager, ProjectType, Milestone, ProjectStatus } from '../types/project';
+import { camelizeKeys } from '../lib/utils';
 import { useToast } from '@/hooks/use-toast';
 
 const departments: Department[] = [
@@ -28,10 +29,11 @@ const milestones: Milestone[] = [
   'ÉVALUATION (T4)',
   'CLOTURE'
 ];
-const statuses: ProjectStatus[] = ['Non commencé', 'En cours', 'En attente', 'Annulé', 'Terminé'];
+const statuses: ProjectStatus[] = ['Non commencé', 'En cours', 'Suspendu', 'Annulé', 'Terminé'];
 
 export default function ProjectForm() {
   const { id } = useParams();
+  const [search] = useSearchParams();
   const navigate = useNavigate();
   const { addProject, updateProject, fetchProjects } = useApiProjects();
   const { toast } = useToast();
@@ -49,33 +51,68 @@ export default function ProjectForm() {
     plannedEndDate: '',
     actualStartDate: '',
     actualEndDate: '',
+    ebReference: '',
   });
 
   // Pré-remplir le formulaire en mode édition
   useEffect(() => {
     if (isEditing && id) {
-      fetch(`http://localhost:3001/projects`)
-        .then(res => res.json())
-        .then(projects => {
-          const project = projects.find(p => String(p.id) === String(id));
+      (async () => {
+        try {
+          const supabase = (await import('../lib/supabase')).default;
+          const { data: project, error } = await supabase.from('projects').select('*').eq('id', id).maybeSingle();
+          if (error) throw error;
           if (project) {
+            // Normalize keys so we support both snake_case and camelCase responses
+            const proj = camelizeKeys<any>(project);
+            const fmt = (d: any) => d ? new Date(d).toISOString().slice(0,10) : '';
             setFormData({
-              name: project.name || '',
-              description: project.description || '',
-              department: project.department || '',
-              projectManager: project.projectManager || '',
-              type: project.type || '',
-              milestone: project.milestone || '',
-              status: project.status || 'Non commencé',
-              plannedStartDate: project.plannedStartDate ? new Date(project.plannedStartDate).toISOString().slice(0,10) : '',
-              plannedEndDate: project.plannedEndDate ? new Date(project.plannedEndDate).toISOString().slice(0,10) : '',
-              actualStartDate: project.actualStartDate ? new Date(project.actualStartDate).toISOString().slice(0,10) : '',
-              actualEndDate: project.actualEndDate ? new Date(project.actualEndDate).toISOString().slice(0,10) : '',
+              name: proj.name || proj.nom || '',
+              description: proj.description || '',
+              department: proj.department || '',
+              projectManager: proj.projectManager || proj.project_manager || '',
+              type: proj.type || '',
+              milestone: proj.milestone || '',
+              status: proj.status || 'Non commencé',
+              plannedStartDate: fmt(proj.plannedStartDate || proj.planned_start_date),
+              plannedEndDate: fmt(proj.plannedEndDate || proj.planned_end_date),
+              actualStartDate: fmt(proj.actualStartDate || proj.actual_start_date),
+              actualEndDate: fmt(proj.actualEndDate || proj.actual_end_date),
+              ebReference: proj.ebReference || proj.eb_reference || '',
             });
           }
-        });
+        } catch (e) {
+          console.warn('Could not load project for edit:', e);
+        }
+      })();
     }
   }, [id, isEditing]);
+
+  // Pré-remplir depuis un EB si fromEb est présent
+  useEffect(() => {
+    const fromEb = search.get('fromEb');
+    if (!fromEb) return;
+    (async () => {
+      try {
+        const supabase = (await import('../lib/supabase')).default;
+        const { data: eb, error } = await supabase
+          .from('ebs')
+          .select('*')
+          .eq('id', fromEb)
+          .maybeSingle();
+        if (error || !eb) return;
+  const utils = await import('../lib/utils');
+  const c: any = utils.camelizeKeys(eb as any);
+        setFormData(prev => ({
+          ...prev,
+          name: '', // Ne plus pré-remplir le nom avec la référence EB
+          description: [c.description, c.objective].filter(Boolean).join('\n\n') || prev.description,
+          department: c.department || prev.department,
+          ebReference: c.reference || '', // Stocker la référence EB dans le champ dédié
+        }));
+      } catch {}
+    })();
+  }, [search]);
 
   const handleInputChange = (field: string, value: string) => {
     setFormData(prev => ({ ...prev, [field]: value }));
@@ -95,7 +132,7 @@ export default function ProjectForm() {
     }
     try {
       if (isEditing && id) {
-        await updateProject(Number(id), {
+        const updated = await updateProject(Number(id), {
           name: formData.name,
           description: formData.description,
           department: formData.department,
@@ -107,10 +144,23 @@ export default function ProjectForm() {
           plannedEndDate: new Date(formData.plannedEndDate).toISOString(),
           actualStartDate: formData.actualStartDate ? new Date(formData.actualStartDate).toISOString() : undefined,
           actualEndDate: formData.actualEndDate ? new Date(formData.actualEndDate).toISOString() : undefined,
+          ebReference: formData.ebReference || undefined,
         });
+        if (!updated) {
+          console.error('Project update failed', fetchProjects);
+          toast({ title: 'Erreur', description: 'La modification du projet a échoué.', variant: 'destructive' });
+          return;
+        }
+        // If project is marked as Terminé, set linked EBs to Implémentée
+        try {
+          if (formData.status === 'Terminé') {
+            const supabase = (await import('../lib/supabase')).default;
+            await supabase.from('ebs').update({ status: 'Implémentée' }).eq('project_id', id);
+          }
+        } catch (e) { console.warn('Could not update linked EB statuses:', e); }
         toast({ title: 'Projet modifié avec succès' });
       } else {
-        await addProject({
+        const created = await addProject({
           name: formData.name,
           description: formData.description,
           department: formData.department,
@@ -122,10 +172,26 @@ export default function ProjectForm() {
           plannedEndDate: new Date(formData.plannedEndDate).toISOString(),
           actualStartDate: formData.actualStartDate ? new Date(formData.actualStartDate).toISOString() : undefined,
           actualEndDate: formData.actualEndDate ? new Date(formData.actualEndDate).toISOString() : undefined,
+          ebReference: formData.ebReference || undefined,
         });
+        if (!created) {
+          console.error('Project create failed');
+          toast({ title: 'Erreur', description: 'Impossible de créer le projet. Vérifiez les logs.', variant: 'destructive' });
+          return;
+        }
+        // Si on vient d'un EB, lier le projet créé
+        const fromEb = search.get('fromEb');
+        if (fromEb) {
+          try {
+            const supabase = (await import('../lib/supabase')).default;
+            await supabase.from('ebs').update({ project_id: created.id }).eq('id', fromEb);
+          } catch (e) {
+            console.warn('Lien EB -> Projet échoué', e);
+          }
+        }
         toast({ title: 'Projet enregistré avec succès' });
       }
-      fetchProjects();
+      await fetchProjects();
       navigate(-1);
     } catch (err) {
       toast({ title: 'Erreur lors de l’enregistrement', description: String(err), variant: 'destructive' });
@@ -181,6 +247,15 @@ export default function ProjectForm() {
                 value={formData.description}
                 onChange={(e) => handleInputChange('description', e.target.value)}
                 placeholder="Description du projet"
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="ebReference">Référence EB</Label>
+              <Input
+                id="ebReference"
+                value={formData.ebReference}
+                onChange={(e) => handleInputChange('ebReference', e.target.value)}
+                placeholder="Référence de l'Expression de Besoin (ex: EB-IT-2024-001)"
               />
             </div>
             <div className="space-y-2">

@@ -3,11 +3,11 @@ import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, Responsi
 
 export function ProjectChart({ project, selectedSlippageId, showMetrics = false }: { project: any; selectedSlippageId?: number | null; showMetrics?: boolean }) {
   if (!project) return null;
-  const progressHistory = project.progressHistory || [];
-  const slippages = project.slippages || [];
+  const progressHistory = project.progressHistory || project.progress_history || [];
+  const slippages = project.slippages || project.slippages || [];
 
-  const startDate = project.plannedStartDate ? new Date(project.plannedStartDate) : null;
-  const endDate = project.plannedEndDate ? new Date(project.plannedEndDate) : null;
+  const startDate = project.plannedStartDate ? new Date(project.plannedStartDate) : (project.planned_start_date ? new Date(project.planned_start_date) : null);
+  const endDate = project.plannedEndDate ? new Date(project.plannedEndDate) : (project.planned_end_date ? new Date(project.planned_end_date) : null);
   if (!startDate || !endDate) return null;
 
   const msPerDay = 1000 * 60 * 60 * 24;
@@ -35,7 +35,7 @@ export function ProjectChart({ project, selectedSlippageId, showMetrics = false 
 
   // Prepare slippages: parse dates, sort by new end date, and compute chained segments
   const parsedSlippages = (slippages || []).map((s: any) => {
-    const newEnd = s.newEndDate ? new Date(s.newEndDate) : (s.newEnd ? new Date(s.newEnd) : null);
+    const newEnd = s.newEndDate ? new Date(s.newEndDate) : (s.new_end ? new Date(s.new_end) : (s.newEnd ? new Date(s.newEnd) : null));
     return { raw: s, newEnd };
   }).filter((x: any) => x.newEnd && !isNaN(x.newEnd.getTime())).sort((a: any, b: any) => a.newEnd.getTime() - b.newEnd.getTime());
 
@@ -49,6 +49,19 @@ export function ProjectChart({ project, selectedSlippageId, showMetrics = false 
       prevEndForChain = p.newEnd;
     }
   });
+
+  // Color palette for slippage segments (can be adjusted to project chart colors)
+  const areaFills = [
+    'rgba(249,115,22,0.08)', // orange
+    'rgba(59,130,246,0.06)', // blue
+    'rgba(16,185,129,0.06)', // green
+    'rgba(236,72,153,0.06)', // pink
+    'rgba(167,139,250,0.06)', // purple
+  ];
+  const lineStrokes = ['#f97316', '#3b82f6', '#10b981', '#ec4899', '#a78bfa'];
+
+  // total cumulative slippage days (sum of segment extensions)
+  const totalSlippageDays = slippageSegments.reduce((s, seg) => s + (seg.days || 0), 0);
 
   // last slippage end if present
   const lastSlippageEnd = parsedSlippages.length ? parsedSlippages[parsedSlippages.length - 1].newEnd : null;
@@ -104,7 +117,7 @@ export function ProjectChart({ project, selectedSlippageId, showMetrics = false 
 
   // Merge progress history into map, calculating planned progress for those dates
   progressHistory.forEach((p: any) => {
-    const d = new Date(p.date);
+    const d = new Date(p.date || p.date_at || p.day || p.dateKey);
     if (isNaN(d.getTime())) return; // invalid date
   if (d < startDate || d > effectiveEndDate) return; // out of range
     const key = isoKey(d);
@@ -209,7 +222,7 @@ export function ProjectChart({ project, selectedSlippageId, showMetrics = false 
   });
 
   return (
-    <div className="w-full h-96">
+    <div className="w-full h-[520px]">
       <ResponsiveContainer width="100%" height="100%">
   <LineChart data={chartData} margin={{ top: 40, right: 30, left: 20, bottom: 5 }}>
           <CartesianGrid strokeDasharray="3 3" className="opacity-30" />
@@ -229,18 +242,22 @@ export function ProjectChart({ project, selectedSlippageId, showMetrics = false 
 
           {/* Zone ombrée pour chaque glissement (chained segments) */}
           {slippageSegments && slippageSegments.length > 0 ? (
-            slippageSegments.map((seg, idx) => (
-              <React.Fragment key={`seg-${idx}`}>
-                <ReferenceArea
-                  x1={formatLabel(seg.from)}
-                  x2={formatLabel(seg.to)}
-                  strokeOpacity={0}
-                  fill="rgba(249,115,22,0.08)"
-                  label={{ position: 'insideTop', value: `${seg.days} jours de glissement` }}
-                />
-                <ReferenceLine x={formatLabel(seg.to)} stroke="#f97316" strokeDasharray="2 2" label={{ position: 'top', value: `Fin glissement (${formatLabel(seg.to)})` }} />
-              </React.Fragment>
-            ))
+            slippageSegments.map((seg, idx) => {
+              const fill = areaFills[idx % areaFills.length];
+              const stroke = lineStrokes[idx % lineStrokes.length];
+              return (
+                <React.Fragment key={`seg-${idx}`}>
+                  <ReferenceArea
+                    x1={formatLabel(seg.from)}
+                    x2={formatLabel(seg.to)}
+                    strokeOpacity={0}
+                    fill={fill}
+                    label={{ position: 'insideTop', value: `${seg.days} jours de glissement` }}
+                  />
+                  <ReferenceLine x={formatLabel(seg.to)} stroke={stroke} strokeDasharray="2 2" label={{ position: 'top', value: `Fin glissement (${formatLabel(seg.to)})` }} />
+                </React.Fragment>
+              );
+            })
           ) : null}
           {/* Marqueur : début prévu (toujours) */}
           <ReferenceLine x={formatLabel(startDate)} stroke="hsl(var(--muted-foreground))" strokeDasharray="2 2" label={{ position: 'top', value: 'Début prévu' }} />
@@ -291,14 +308,18 @@ export function ProjectChart({ project, selectedSlippageId, showMetrics = false 
               let actualSum = 0;
               let actualCount = 0;
               project.tasks.forEach((t: any) => {
-                if (t.plannedStartDate && t.plannedEndDate) {
-                  const ps = new Date(t.plannedStartDate);
-                  const pe = new Date(t.plannedEndDate);
+                const psVal = t.plannedStartDate || t.planned_start_date;
+                const peVal = t.plannedEndDate || t.planned_end_date;
+                if (psVal && peVal) {
+                  const ps = new Date(psVal);
+                  const pe = new Date(peVal);
                   if (!isNaN(ps.getTime()) && !isNaN(pe.getTime())) plannedSum += Math.max(0, Math.ceil((pe.getTime() - ps.getTime()) / msPerDay));
                 }
-                if (t.actualStartDate && t.actualEndDate) {
-                  const aS = new Date(t.actualStartDate);
-                  const aE = new Date(t.actualEndDate);
+                const aSVal = t.actualStartDate || t.actual_start_date;
+                const aEVal = t.actualEndDate || t.actual_end_date;
+                if (aSVal && aEVal) {
+                  const aS = new Date(aSVal);
+                  const aE = new Date(aEVal);
                   if (!isNaN(aS.getTime()) && !isNaN(aE.getTime())) {
                     actualSum += Math.max(0, Math.ceil((aE.getTime() - aS.getTime()) / msPerDay));
                     actualCount += 1;
@@ -311,8 +332,9 @@ export function ProjectChart({ project, selectedSlippageId, showMetrics = false 
 
             // Build slippage list with days
             const slippageDetails = (slippages || []).map((s: any) => {
-              const orig = s.origEndDate ? new Date(s.origEndDate) : endDate;
-              const n = s.newEndDate ? new Date(s.newEndDate) : null;
+              const origVal = s.origEndDate || s.orig_end || s.origEnd;
+              const orig = origVal ? new Date(origVal) : endDate;
+              const n = s.newEndDate ? new Date(s.newEndDate) : (s.new_end ? new Date(s.new_end) : (s.newEnd ? new Date(s.newEnd) : null));
               const days = n ? Math.max(0, Math.ceil((n.getTime() - orig.getTime()) / msPerDay)) : 0;
               return {
                 id: s.id,

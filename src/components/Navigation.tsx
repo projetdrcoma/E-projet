@@ -1,6 +1,6 @@
 import { Link, useLocation } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
-import { BarChart3, FolderOpen, Plus } from 'lucide-react';
+import { BarChart3, FolderOpen, Plus, FileText } from 'lucide-react';
 
 export function Navigation() {
   const location = useLocation();
@@ -43,6 +43,16 @@ export function Navigation() {
               >
                 <BarChart3 className="h-4 w-4" />
                 Base de Données
+              </Button>
+            </Link>
+            <Link to="/eb">
+              <Button 
+                variant={location.pathname.startsWith('/eb') ? 'default' : 'ghost'}
+                size="sm"
+                className="flex items-center gap-2"
+              >
+                <FileText className="h-4 w-4" />
+                EB
               </Button>
             </Link>
           </div>

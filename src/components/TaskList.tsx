@@ -9,8 +9,10 @@ import { Plus, Edit, Trash2, CheckCircle, Circle } from 'lucide-react';
 import SubtaskList from './SubtaskList';
 import TaskReminders from './TaskReminders';
 
-const API_URL = 'http://localhost:3001';
+import supabase from '../lib/supabase';
+import useLocalStorage from '../hooks/useLocalStorage';
 import { Project, Task, SubTask, TaskPhase } from '../types/project';
+import { camelizeKeys } from '../lib/utils';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -134,12 +136,12 @@ export function TaskList({ project }: TaskListProps) {
 
   const phases = ['Conception', 'Développement', 'Test/Correction', 'Déploiement'];
 
-  // Filters
-  const [statusFilter, setStatusFilter] = useState<'all' | 'not-started' | 'in-progress' | 'done'>('all');
-  const [overdueOnly, setOverdueOnly] = useState(false);
-  const [searchText, setSearchText] = useState('');
-  const [assigneeFilter, setAssigneeFilter] = useState('all');
-  const [phaseFilter, setPhaseFilter] = useState<'all' | TaskPhase>('all');
+  // Filters (persisted to localStorage)
+  const [statusFilter, setStatusFilter] = useLocalStorage<'all' | 'not-started' | 'in-progress' | 'done'>('tasklist:statusFilter', 'all');
+  const [overdueOnly, setOverdueOnly] = useLocalStorage<boolean>('tasklist:overdueOnly', false);
+  const [searchText, setSearchText] = useLocalStorage<string>('tasklist:searchText', '');
+  const [assigneeFilter, setAssigneeFilter] = useLocalStorage<string>('tasklist:assigneeFilter', 'all');
+  const [phaseFilter, setPhaseFilter] = useLocalStorage<'all' | TaskPhase>('tasklist:phaseFilter', 'all');
   const [searchParams, setSearchParams] = useSearchParams();
 
   const applyStatus = (task: Task) => {
@@ -486,44 +488,60 @@ function TaskDelayEditor({ task, onSaved }: { task: any; onSaved?: () => void })
   const { toast } = useToast();
 
   useEffect(() => {
-  fetch(`${API_URL}/delay_reasons`).then(r => r.json()).then(setReasons).catch(() => setReasons([]));
-  // load existing delay; if none, fetch task and compute daysImpact client-side
-  fetch(`${API_URL}/tasks/${task.id}/delay`).then(r => {
-      if (!r.ok) return null;
-      return r.json();
-    }).then((d:any) => {
-      if (d) {
-        setSelected(d.reasonId);
-        setNote(d.note || '');
-        setDaysImpact(d.daysImpact || 0);
+  (async () => {
+    try {
+      const supabase = (await import('../lib/supabase')).default;
+      const { data: reasonsRows } = await supabase.from('delay_reasons').select('*').order('id', { ascending: true });
+      setReasons(reasonsRows || []);
+    } catch (e) {
+      console.warn('Could not load delay reasons', e);
+      setReasons([]);
+    }
+    // load existing delay; if none, fetch task and compute daysImpact client-side
+      try {
+      const supabase = (await import('../lib/supabase')).default;
+      // try reading from task_delays table (conventional name)
+      const { data: existing, error: exErr } = await supabase.from('task_delays').select('*').eq('task_id', task.id).maybeSingle();
+      if (exErr) throw exErr;
+      if (existing) {
+        const e = camelizeKeys(existing as any) as any;
+        setSelected(e.reasonId || e.reason_id);
+        setNote(e.note || '');
+        setDaysImpact(e.daysImpact || e.days_impact || 0);
       } else {
         // compute from task
-    fetch(`${API_URL}/tasks/${task.id}`).then(r => r.json()).then((t:any) => {
-          if (!t) return;
-          const due = t.dueDate;
-          let end = t.actualEndDate;
+        const { data: t, error: tErr } = await supabase.from('tasks').select('*').eq('id', task.id).maybeSingle();
+        if (!t || tErr) {
+          // nothing to compute
+        } else {
+          const tt = camelizeKeys(t as any) as any;
+          const due = tt.dueDate;
+          let end = tt.actualEndDate;
           if (!end && (t.progress === 100 || t.progress === '100')) end = new Date().toISOString();
           if (due && end) {
             const msPerDay = 1000 * 60 * 60 * 24;
             const diff = Math.ceil((new Date(end).getTime() - new Date(due).getTime()) / msPerDay);
             setDaysImpact(Math.max(0, diff));
           }
-        }).catch(() => {});
+        }
       }
-  }).catch(() => {});
+    } catch (e) {
+      console.warn('Could not load task delay or task info', e);
+    }
+  })();
   }, [task.id]);
 
   const save = async () => {
     if (!selected) return;
-    try {
-  const res = await fetch(`${API_URL}/tasks/${task.id}/delay`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ reasonId: selected, daysImpact, note })
-      });
-      if (!res.ok) throw new Error(`Server responded ${res.status}`);
-  toast({ title: 'Motif enregistré', variant: 'default' });
+      try {
+      const supabase = (await import('../lib/supabase')).default;
+      // upsert into task_delays
+  const payload = { task_id: task.id, reason_id: selected, days_impact: daysImpact, note };
+  const { data, error } = await supabase.from('task_delays').upsert([payload], { onConflict: 'task_id' }).select().single();
+      if (error) throw error;
+      toast({ title: 'Motif enregistré', variant: 'default' });
       // broadcast change so project details and charts refresh
-      if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('task:updated', { detail: { id: task.id, projectId: task.projectId } }));
+  if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('task:updated', { detail: { id: task.id, projectId: task.projectId } }));
       if (onSaved) onSaved();
     } catch (e) {
       toast({ title: 'Erreur', description: String(e), variant: 'destructive' });
@@ -532,16 +550,16 @@ function TaskDelayEditor({ task, onSaved }: { task: any; onSaved?: () => void })
 
   const remove = async () => {
     try {
-  // call DELETE endpoint to remove the task delay record
-  const res = await fetch(`${API_URL}/tasks/${task.id}/delay`, { method: 'DELETE' });
-  if (!res.ok) throw new Error(`Server responded ${res.status}`);
-  // clear local state and notify listeners
-  setSelected(null);
-  setNote('');
-  setDaysImpact(0);
-  toast({ title: 'Motif supprimé', variant: 'default' });
-  if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('task:updated', { detail: { id: task.id, projectId: task.projectId } }));
-  if (onSaved) onSaved();
+      const supabase = (await import('../lib/supabase')).default;
+  const { data, error } = await supabase.from('task_delays').delete().eq('task_id', task.id).select().single();
+      if (error) throw error;
+      // clear local state and notify listeners
+      setSelected(null);
+      setNote('');
+      setDaysImpact(0);
+      toast({ title: 'Motif supprimé', variant: 'default' });
+      if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('task:updated', { detail: { id: task.id, projectId: task.projectId } }));
+      if (onSaved) onSaved();
     } catch (e) {
       toast({ title: 'Erreur', description: String(e), variant: 'destructive' });
     }

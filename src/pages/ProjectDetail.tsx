@@ -10,10 +10,12 @@ import { ArrowLeft, Edit, Plus, AlertTriangle, TrendingUp, Calendar, Users } fro
 import { TaskList } from '../components/TaskList';
 import { ProjectChart } from '../components/ProjectChart';
 import { RiskList } from '../components/RiskList';
-import { EvolutionList } from '../components/EvolutionList';
+import ProjectEBList from '../components/ProjectEBList';
 import { ProgressList } from '../components/ProgressList';
 import { SlippageList } from '../components/SlippageList';
 import DelayStats from '../components/DelayStats';
+
+import { computeProjectProgress, computeTimeConsumed, getOverdueTasks } from '@/lib/projectUtils';
 
 export default function ProjectDetail() {
   const { id } = useParams();
@@ -21,36 +23,20 @@ export default function ProjectDetail() {
   const { details: project, loading, error, fetchDetails } = useProjectDetails(id);
   const [selectedSlippageId, setSelectedSlippageId] = useState<number | null>(null);
 
-  // Calcul du taux d'avancement (moyenne des tâches)
-  const calculateProjectProgress = (project) => {
-    const tasks = project.tasks || [];
-    if (tasks.length === 0) return 0;
-    const totalProgress = tasks.reduce((sum, task) => sum + (task.progress || 0), 0);
-    return Math.round(totalProgress / tasks.length);
-  };
-
-  // Calcul du délai consommé
-  const calculateTimeConsumed = (project) => {
-    if (!project.plannedStartDate || !project.plannedEndDate) return 0;
-    const now = new Date();
-    const start = new Date(project.plannedStartDate);
-    const end = new Date(project.plannedEndDate);
-    if (now < start) return 0;
-    if (now > end) return 100;
-    const totalDuration = end.getTime() - start.getTime();
-    const elapsed = now.getTime() - start.getTime();
-    return Math.round((elapsed / totalDuration) * 100);
-  };
+  // Use shared helpers to compute progress and time consumed
 
   // Nombre de tâches en retard
   const isTaskOverdue = (task) => {
-    if (!task || !task.dueDate) return false;
-    const due = new Date(task.dueDate);
+    if (!task) return false;
+    const dueVal = task.dueDate || task.due_date;
+    if (!dueVal) return false;
+    const due = new Date(dueVal);
     const now = new Date();
     const progress = Number(task.progress || 0);
     if (progress < 100 && due < now) return true;
-    if (progress >= 100 && task.actualEndDate) {
-      const end = new Date(task.actualEndDate);
+    const endVal = task.actualEndDate || task.actual_end_date;
+    if (progress >= 100 && endVal) {
+      const end = new Date(endVal);
       return end > due;
     }
     return false;
@@ -74,8 +60,8 @@ export default function ProjectDetail() {
     );
   }
 
-  const progress = calculateProjectProgress(project);
-  const timeConsumed = calculateTimeConsumed(project);
+  const progress = computeProjectProgress(project);
+  const timeConsumed = computeTimeConsumed(project);
   const overdueTasks = getOverdueTasks(project);
 
   const getStatusColor = (status: string) => {
@@ -84,7 +70,7 @@ export default function ProjectDetail() {
         return 'bg-green-500/10 text-green-600 border-green-500/20';
       case 'En cours':
         return 'bg-blue-500/10 text-blue-600 border-blue-500/20';
-      case 'En attente':
+      case 'Suspendu':
         return 'bg-yellow-500/10 text-yellow-600 border-yellow-500/20';
       case 'Annulé':
         return 'bg-red-500/10 text-red-600 border-red-500/20';
@@ -190,7 +176,7 @@ export default function ProjectDetail() {
               <select value={selectedSlippageId ?? ''} onChange={(e) => setSelectedSlippageId(e.target.value ? Number(e.target.value) : null)} className="border px-2 py-1 rounded">
                 <option value="">Dernier (par défaut)</option>
                 {project.slippages.map((s:any) => (
-                  <option key={s.id} value={s.id}>{`${new Date(s.dateRecorded).toLocaleDateString('fr-FR')} → ${new Date(s.newEndDate).toLocaleDateString('fr-FR')} (${s.days}j)`}</option>
+                  <option key={s.id} value={s.id}>{`${new Date(s.dateRecorded || s.date_recorded).toLocaleDateString('fr-FR')} → ${new Date(s.newEndDate || s.new_end || s.newEnd).toLocaleDateString('fr-FR')} (${s.days}j)`}</option>
                 ))}
               </select>
             </div>
@@ -228,10 +214,10 @@ export default function ProjectDetail() {
 
       {/* Onglets pour les détails */}
       <Tabs defaultValue="tasks" className="w-full">
-        <TabsList className="grid w-full grid-cols-4">
+          <TabsList className="grid w-full grid-cols-4">
           <TabsTrigger value="tasks">Tâches ({(project.tasks || []).length})</TabsTrigger>
           <TabsTrigger value="risks">Risques ({(project.risks || []).length})</TabsTrigger>
-          <TabsTrigger value="evolutions">Évolutions ({(project.evolutions || []).length})</TabsTrigger>
+          <TabsTrigger value="evolutions">EB rattaché</TabsTrigger>
           <TabsTrigger value="info">Informations</TabsTrigger>
         </TabsList>
 
@@ -244,7 +230,7 @@ export default function ProjectDetail() {
         </TabsContent>
 
         <TabsContent value="evolutions">
-          <EvolutionList project={project} />
+          <ProjectEBList projectId={project.id} />
         </TabsContent>
 
         <TabsContent value="info">
@@ -272,16 +258,16 @@ export default function ProjectDetail() {
                 <div className="space-y-3">
                   <div>
                     <Label className="text-sm font-medium text-muted-foreground">Date de Début Prévue</Label>
-                    <p className="text-sm">{new Date(project.plannedStartDate).toLocaleDateString('fr-FR')}</p>
+                    <p className="text-sm">{formatDateSafe(project.plannedStartDate)}</p>
                   </div>
                   <div>
                     <Label className="text-sm font-medium text-muted-foreground">Date de Fin Prévue</Label>
-                    <p className="text-sm">{new Date(project.plannedEndDate).toLocaleDateString('fr-FR')}</p>
+                    <p className="text-sm">{formatDateSafe(project.plannedEndDate)}</p>
                   </div>
                   {project.actualStartDate && (
                     <div>
                       <Label className="text-sm font-medium text-muted-foreground">Date de Début Réelle</Label>
-                      <p className="text-sm">{new Date(project.actualStartDate).toLocaleDateString('fr-FR')}</p>
+                      <p className="text-sm">{formatDateSafe(project.actualStartDate)}</p>
                     </div>
                   )}
                 </div>
@@ -296,4 +282,15 @@ export default function ProjectDetail() {
 
 function Label({ children, className }: { children: React.ReactNode; className?: string }) {
   return <label className={className}>{children}</label>;
+}
+
+function formatDateSafe(d: any) {
+  try {
+    if (!d) return '—';
+    const date = new Date(d);
+    if (isNaN(date.getTime())) return '—';
+    return date.toLocaleDateString('fr-FR');
+  } catch (e) {
+    return '—';
+  }
 }

@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
-
-const API_URL = 'http://localhost:3001';
+import supabase from '../lib/supabase';
+import { camelizeKeys } from '../lib/utils';
 
 export default function useSubtasks(taskId: number | string | null) {
   const [items, setItems] = useState<any[]>([]);
@@ -11,9 +11,9 @@ export default function useSubtasks(taskId: number | string | null) {
     if (!taskId) return;
     setLoading(true);
     try {
-      const res = await fetch(`${API_URL}/tasks/${taskId}/subtasks`);
-      const data = await res.json();
-      setItems(data);
+  const { data, error } = await supabase.from('subtasks').select('*').eq('task_id', taskId).order('id', { ascending: true });
+      if (error) throw error;
+      setItems((data || []).map((d:any)=>camelizeKeys(d)));
     } catch (e: any) {
       setError(e.message || 'Erreur');
     } finally {
@@ -28,23 +28,19 @@ export default function useSubtasks(taskId: number | string | null) {
   const add = async (title: string, weight: number = 1) => {
     if (!taskId) return null;
     // optimistic
-    const temp = { id: Math.random() * -1, title, isDone: 0, weight };
+    const temp = { id: Math.random() * -1, title, is_done: 0, weight, task_id: taskId };
     setItems(prev => [...prev, temp]);
     try {
-      const res = await fetch(`${API_URL}/tasks/${taskId}/subtasks`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title, weight }) });
-      const data = await res.json();
+      const { data } = await supabase.from('subtasks').insert([{ title, weight, task_id: taskId }]).select().single();
       await fetchSubtasks();
       // fetch parent task and broadcast update so project detail can refresh
       try {
-        const tRes = await fetch(`${API_URL}/tasks/${taskId}`);
-        if (tRes.ok) {
-          const taskData = await tRes.json();
-          if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('task:updated', { detail: taskData }));
-        }
+  const { data: taskData } = await supabase.from('tasks').select('*').eq('id', taskId).maybeSingle();
+        if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('task:updated', { detail: camelizeKeys(taskData) }));
       } catch (e) {
         // non-fatal
       }
-      return data;
+      return camelizeKeys(data);
     } catch (e) {
       await fetchSubtasks();
       throw e;
@@ -53,28 +49,24 @@ export default function useSubtasks(taskId: number | string | null) {
 
   const toggle = async (id: number, isDone: boolean) => {
     // optimistic update
-    setItems(prev => prev.map(i => i.id === id ? { ...i, isDone: isDone ? 1 : 0 } : i));
+    setItems(prev => prev.map(i => i.id === id ? { ...i, is_done: isDone ? 1 : 0 } : i));
     try {
-      const res = await fetch(`${API_URL}/subtasks/${id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ isDone: isDone ? 1 : 0 }) });
-      const data = await res.json();
+      const { data } = await supabase.from('subtasks').update({ is_done: isDone ? 1 : 0 }).eq('id', id).select().single();
       // Fetch parent task to get updated progress and broadcast
       try {
-        // get parent from the local items state
-        const parent = items.find(i => i.id === id)?.taskId;
+  const parent = items.find(i => i.id === id)?.task_id || taskId;
         let taskData = null;
         if (parent) {
-          const tRes = await fetch(`${API_URL}/tasks/${parent}`);
-          if (tRes.ok) taskData = await tRes.json();
+    const { data: tData } = await supabase.from('tasks').select('*').eq('id', parent).maybeSingle();
+          taskData = camelizeKeys(tData);
         }
-        // dispatch a global event so listeners can refresh
         if (typeof window !== 'undefined') {
           window.dispatchEvent(new CustomEvent('task:updated', { detail: taskData }));
         }
       } catch (e) {
-        // non-fatal
         console.warn('Could not fetch parent task after subtask toggle', e);
       }
-      return data;
+      return camelizeKeys(data);
     } catch (e) {
       await fetchSubtasks();
       throw e;
@@ -86,19 +78,16 @@ export default function useSubtasks(taskId: number | string | null) {
     const before = items;
     setItems(prev => prev.filter(i => i.id !== id));
     try {
-      const res = await fetch(`${API_URL}/subtasks/${id}`, { method: 'DELETE' });
-      const data = await res.json();
+      const { error } = await supabase.from('subtasks').delete().eq('id', id);
+      if (error) throw error;
       // fetch parent task and broadcast update so project detail can refresh
       try {
-        const tRes = await fetch(`${API_URL}/tasks/${taskId}`);
-        if (tRes.ok) {
-          const taskData = await tRes.json();
-          if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('task:updated', { detail: taskData }));
-        }
+  const { data: taskData } = await supabase.from('tasks').select('*').eq('id', taskId).maybeSingle();
+        if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('task:updated', { detail: camelizeKeys(taskData) }));
       } catch (e) {
         // non-fatal
       }
-      return data;
+      return true;
     } catch (e) {
       setItems(before);
       throw e;

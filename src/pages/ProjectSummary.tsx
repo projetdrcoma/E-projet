@@ -4,8 +4,6 @@ import { Button } from '@/components/ui/button';
 import { ProjectChart } from '@/components/ProjectChart';
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, Cell, LabelList } from 'recharts';
 
-const API_URL = 'http://localhost:3001';
-
 export default function ProjectSummary() {
   const { id } = useParams();
   const navigate = useNavigate();
@@ -20,7 +18,7 @@ export default function ProjectSummary() {
   const [upFrom, setUpFrom] = useState<string>('');
   const [upTo, setUpTo] = useState<string>('');
   const [loading, setLoading] = useState(false);
-  const [selectedSlippageId, setSelectedSlippageId] = useState<number | null>(null);
+  // selectedSlippageId removed - summary page is read-only for slippages
 
   useEffect(() => {
     if (!id) return;
@@ -31,46 +29,28 @@ export default function ProjectSummary() {
   const fetchSummary = async () => {
     setLoading(true);
     try {
-      const qs = new URLSearchParams();
-      if (from) qs.set('from', from);
-      if (to) qs.set('to', to);
-        const res = await fetch(`${API_URL}/projects/${id}/summary?` + qs.toString());
-        if (res.ok) {
-          const data = await res.json();
-          // If the summary response doesn't include the full task list, fetch details and merge tasks so KPIs/chart work
-          if ((!data.project || !data.project.tasks || data.project.tasks.length === 0) && id) {
-            try {
-              const detRes = await fetch(`${API_URL}/projects/${id}/details`);
-              if (detRes.ok) {
-                const ddetails = await detRes.json();
-                data.project = { ...(data.project || {}), ...ddetails };
-              }
-            } catch (e) {
-              // ignore fallback failure, we'll still set summary
-              console.warn('Failed to fetch details to enrich summary', e);
-            }
-          }
-          setSummary(data);
-        } else {
-          // Fallback: fetch project details and synthesize the summary client-side
-          console.warn(`${API_URL}/projects/${id}/summary returned`, res.status, 'falling back to details');
-          const detRes = await fetch(`${API_URL}/projects/${id}/details`);
-          if (!detRes.ok) throw new Error('Fallback details fetch failed');
-          const d = await detRes.json();
-          const tasks = d.tasks || [];
-          const inRange = (dateStr: any) => {
-            if (!dateStr) return false;
-            const dt = new Date(dateStr);
-            if (isNaN(dt.getTime())) return false;
-            if (from) { const f = new Date(from); if (dt < f) return false; }
-            if (to) { const t = new Date(to); if (dt > t) return false; }
-            return true;
-          };
-          const realized = tasks.filter((t:any) => t.actualEndDate && inRange(t.actualEndDate));
-    const inProgress = tasks.filter((t:any) => (Number(t.progress||0) > 0 && Number(t.progress||0) < 100) && t.dueDate && inRange(t.dueDate));
-    const upcoming = tasks.filter((t:any) => (Number(t.progress||0) === 0) && ((t.actualStartDate && inRange(t.actualStartDate)) || (d.plannedStartDate && inRange(d.plannedStartDate))));
-          setSummary({ project: d, chartData: d.progressHistory || [], realized, inProgress, upcoming });
-        }
+      try {
+        // Use client helper which already selects related tables
+        const { getProjectDetails } = await import('../lib/supabase');
+        const data = await getProjectDetails(Number(id));
+        // getProjectDetails returns the project with related arrays; synthesize the same summary shape
+        const project = data || {};
+        const tasks = project.tasks || [];
+        const inRange = (dateStr: any) => {
+          if (!dateStr) return false;
+          const dt = new Date(dateStr);
+          if (isNaN(dt.getTime())) return false;
+          if (from) { const f = new Date(from); if (dt < f) return false; }
+          if (to) { const t = new Date(to); if (dt > t) return false; }
+          return true;
+        };
+  const realized = tasks.filter((t:any) => (t.actualEndDate || t.actual_end_date) && inRange(t.actualEndDate || t.actual_end_date));
+  const inProgress = tasks.filter((t:any) => (Number(t.progress||0) > 0 && Number(t.progress||0) < 100) && (t.dueDate || t.due_date) && inRange(t.dueDate || t.due_date));
+  const upcoming = tasks.filter((t:any) => (Number(t.progress||0) === 0) && ((t.actualStartDate || t.actual_start_date) && inRange(t.actualStartDate || t.actual_start_date) || (project.plannedStartDate || project.planned_start_date) && inRange(project.plannedStartDate || project.planned_start_date)));
+  setSummary({ project, chartData: project.progressHistory || project.progress_history || [], realized, inProgress, upcoming, slippages: project.slippages || project.slippages || [] });
+      } catch (e) {
+        console.error('Failed to load project summary from Supabase', e);
+      }
     } catch (e) {
       console.error(e);
     } finally {
@@ -93,21 +73,7 @@ export default function ProjectSummary() {
 
   const exportPdfServer = async () => {
     if (!summary) return;
-    try {
-      const html = document.getElementById('project-summary-root')?.outerHTML;
-      const res = await fetch(`${API_URL}/projects/${id}/summary/pdf`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ from, to, html })
-      });
-      if (!res.ok) throw new Error('Export failed');
-      const blob = await res.blob();
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url; a.download = `project_${id}_summary.pdf`; a.click();
-      URL.revokeObjectURL(url);
-    } catch (e) {
-      alert('Export serveur échoué: ' + String(e));
-    }
+    alert('Export serveur non disponible car l\'API serveur locale a été supprimée. Utilisez "Export PDF (Client)" ou configurez une fonction serveur qui prend le HTML et renvoie un PDF.');
   };
 
   if (loading) return <div>Chargement...</div>;
@@ -125,15 +91,15 @@ export default function ProjectSummary() {
 
   const realizedFiltered = (summary.realized || []).filter((task:any) => {
     if (!realizedFrom && !realizedTo) return true;
-    return inRange(task.actualEndDate, realizedFrom || undefined, realizedTo || undefined);
+    return inRange(task.actualEndDate || task.actual_end_date, realizedFrom || undefined, realizedTo || undefined);
   });
   const inProgressFiltered = (summary.inProgress || []).filter((task:any) => {
     if (!inProgFrom && !inProgTo) return true;
-    return inRange(task.dueDate, inProgFrom || undefined, inProgTo || undefined);
+    return inRange(task.dueDate || task.due_date, inProgFrom || undefined, inProgTo || undefined);
   });
   const upcomingFiltered = (summary.upcoming || []).filter((task:any) => {
     if (!upFrom && !upTo) return true;
-    const dateToCheck = task.actualStartDate || summary.project?.plannedStartDate;
+    const dateToCheck = task.actualStartDate || task.actual_start_date || summary.project?.plannedStartDate || summary.project?.planned_start_date;
     return inRange(dateToCheck, upFrom || undefined, upTo || undefined);
   });
 
@@ -166,8 +132,8 @@ export default function ProjectSummary() {
 
   // Project health heuristic: based on overall progress vs time consumed
   const now = new Date();
-  const plannedStart = project?.plannedStartDate ? new Date(project.plannedStartDate) : null;
-  const plannedEnd = project?.plannedEndDate ? new Date(project.plannedEndDate) : null;
+  const plannedStart = project?.plannedStartDate ? new Date(project.plannedStartDate) : (project?.planned_start_date ? new Date(project.planned_start_date) : null);
+  const plannedEnd = project?.plannedEndDate ? new Date(project.plannedEndDate) : (project?.planned_end_date ? new Date(project.planned_end_date) : null);
   const overallProgress = projectTasks.length ? Math.round(projectTasks.reduce((s:any,t:any)=>s+(Number(t.progress||0)),0)/projectTasks.length) : 0;
   let timeConsumedPct = 0;
   if (plannedStart && plannedEnd && now >= plannedStart) {
@@ -291,19 +257,8 @@ export default function ProjectSummary() {
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
         <div className="col-span-2">
           {/* Slippage selector (copied from ProjectDetail) */}
-          {(summary.slippages && summary.slippages.length > 0) ? (
-            <div className="mb-4">
-              <label className="text-sm mr-2">Glissement à afficher :</label>
-              <select value={selectedSlippageId ?? ''} onChange={(e) => setSelectedSlippageId(e.target.value ? Number(e.target.value) : null)} className="border px-2 py-1 rounded">
-                <option value="">Dernier (par défaut)</option>
-                {summary.slippages.map((s:any) => (
-                  <option key={s.id} value={s.id}>{`${new Date(s.dateRecorded || s.date || s.createdAt).toLocaleDateString('fr-FR')} → ${new Date(s.newEndDate).toLocaleDateString('fr-FR')} (${s.days || 0}j)`}</option>
-                ))}
-              </select>
-            </div>
-          ) : null}
           {/* @ts-ignore */}
-          <ProjectChart project={{ ...summary.project, progressHistory: summary.chartData || summary.project?.progressHistory, slippages: summary.slippages || summary.project?.slippages }} selectedSlippageId={selectedSlippageId} showMetrics={true} />
+          <ProjectChart project={{ ...summary.project, progressHistory: summary.chartData || summary.project?.progressHistory, slippages: summary.slippages || summary.project?.slippages }} showMetrics={true} />
         </div>
         <div className="col-span-1 space-y-4">
           <div className="p-4 border rounded bg-white">

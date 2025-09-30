@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
-
-const API_URL = 'http://localhost:3001';
+import supabase from '../lib/supabase';
+import { camelizeKeys } from '../lib/utils';
 
 export function useApiProgress(projectId?: number | string) {
   const [items, setItems] = useState<any[]>([]);
@@ -11,12 +11,13 @@ export function useApiProgress(projectId?: number | string) {
     setLoading(true);
     setError(null);
     try {
-      const url = projectId ? `${API_URL}/progress?projectId=${projectId}` : `${API_URL}/progress`;
-      const res = await fetch(url);
-      const data = await res.json();
-      setItems(data);
-    } catch (err) {
-      setError('Erreur lors du chargement des données d\'avancement');
+  let query = supabase.from('progress_history').select('*');
+  if (projectId) query = query.eq('project_id', projectId);
+  const { data, error } = await query.order('date', { ascending: true });
+      if (error) throw error;
+      setItems((data || []).map((d:any)=>camelizeKeys(d)));
+    } catch (err: any) {
+      setError(err?.message || 'Erreur lors du chargement des données d\'avancement');
     } finally {
       setLoading(false);
     }
@@ -24,50 +25,37 @@ export function useApiProgress(projectId?: number | string) {
 
   const addPoint = async (point: { projectId: number | string; date: string; progress: number; note?: string }) => {
     try {
-      const res = await fetch(`${API_URL}/progress`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(point),
-      });
-      const created = await res.json();
-      setItems(prev => [...prev, created]);
-      return created;
-    } catch (err) {
-      setError('Erreur lors de l\'ajout du point');
+      const payload = { project_id: point.projectId, date: point.date, progress: point.progress, note: point.note };
+      const { data, error } = await supabase.from('progress_history').insert([payload]).select().single();
+      if (error) throw error;
+      setItems(prev => [...prev, camelizeKeys(data)]);
+      return camelizeKeys(data);
+    } catch (err: any) {
+      setError(err?.message || 'Erreur lors de l\'ajout du point');
       return null;
     }
   };
 
   const updatePoint = async (id: number | string, updates: { date?: string; progress?: number; note?: string }) => {
     try {
-      const res = await fetch(`${API_URL}/progress/${id}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(updates),
-      });
-      const data = await res.json();
-      if (data && data.success) {
-        await fetchProgress();
-        return true;
-      }
-      return false;
-    } catch (err) {
-      setError('Erreur lors de la mise à jour');
+  const { error } = await supabase.from('progress_history').update(updates).eq('id', id);
+      if (error) throw error;
+      await fetchProgress();
+      return true;
+    } catch (err: any) {
+      setError(err?.message || 'Erreur lors de la mise à jour');
       return false;
     }
   };
 
   const deletePoint = async (id: number | string) => {
     try {
-      const res = await fetch(`${API_URL}/progress/${id}`, { method: 'DELETE' });
-      const data = await res.json();
-      if (data && data.success) {
-        setItems(prev => prev.filter(i => String(i.id) !== String(id)));
-        return true;
-      }
-      return false;
-    } catch (err) {
-      setError('Erreur lors de la suppression');
+      const { error } = await supabase.from('progress_history').delete().eq('id', id);
+      if (error) throw error;
+      setItems(prev => prev.filter(i => String(i.id) !== String(id)));
+      return true;
+    } catch (err: any) {
+      setError(err?.message || 'Erreur lors de la suppression');
       return false;
     }
   };

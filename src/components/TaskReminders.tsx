@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
-
-const API_URL = 'http://localhost:3001';
+import supabase from '../lib/supabase';
+import { camelizeKeys } from '../lib/utils';
 
 export default function TaskReminders({ taskId }: { taskId: number | string }) {
   const [items, setItems] = useState<any[]>([]);
@@ -12,9 +12,9 @@ export default function TaskReminders({ taskId }: { taskId: number | string }) {
   const fetchReminders = async () => {
     setLoading(true);
     try {
-      const res = await fetch(`${API_URL}/tasks/${taskId}/reminders`);
-      const data = await res.json();
-      setItems(data);
+  const { data, error } = await supabase.from('reminders').select('*').eq('task_id', taskId).order('id', { ascending: true });
+      if (error) throw error;
+      setItems((data || []).map((d:any)=>camelizeKeys(d)));
     } catch (e) {
       console.error(e);
     } finally {
@@ -30,11 +30,12 @@ export default function TaskReminders({ taskId }: { taskId: number | string }) {
   const handleAdd = async () => {
     if (!reminderDate) return;
     try {
-      await fetch(`${API_URL}/tasks/${taskId}/reminders`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ reminderDate, note }) });
+  const { data } = await supabase.from('reminders').insert([{ task_id: taskId, reminder_date: reminderDate, note }]).select().single();
       setReminderDate('');
       setNote('');
       setShowForm(false);
       fetchReminders();
+      return camelizeKeys(data);
     } catch (e) {
       console.error(e);
     }
@@ -43,7 +44,8 @@ export default function TaskReminders({ taskId }: { taskId: number | string }) {
   const handleDelete = async (id: number) => {
     if (!confirm('Supprimer cette relance ?')) return;
     try {
-      await fetch(`${API_URL}/tasks/${taskId}/reminders/${id}`, { method: 'DELETE' });
+  const { error } = await supabase.from('reminders').delete().eq('id', id);
+      if (error) throw error;
       fetchReminders();
     } catch (e) {
       console.error(e);
@@ -81,8 +83,8 @@ export default function TaskReminders({ taskId }: { taskId: number | string }) {
           {items.map(r => (
             <li key={r.id} className="flex items-center justify-between">
               <div className="text-sm">
-                <div>{new Date(r.reminderDate).toLocaleDateString('fr-FR')}</div>
-                {r.note ? <div className="text-xs text-muted-foreground">{r.note}</div> : null}
+                <div>{formatDateSafe(r.reminderDate)}</div>
+                { (r.note || r.note === '') ? <div className="text-xs text-muted-foreground">{r.note}</div> : null }
               </div>
               <div>
                 <button className="text-xs text-red-600" onClick={() => handleDelete(r.id)}>Suppr</button>
@@ -94,4 +96,15 @@ export default function TaskReminders({ taskId }: { taskId: number | string }) {
       )}
     </div>
   );
+}
+
+function formatDateSafe(d: any) {
+  try {
+    if (!d) return '—';
+    const date = new Date(d);
+    if (isNaN(date.getTime())) return '—';
+    return date.toLocaleDateString('fr-FR');
+  } catch (e) {
+    return '—';
+  }
 }
