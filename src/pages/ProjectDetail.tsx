@@ -15,13 +15,16 @@ import { ProgressList } from '../components/ProgressList';
 import { SlippageList } from '../components/SlippageList';
 import DelayStats from '../components/DelayStats';
 
-import { computeProjectProgress, computeTimeConsumed, getOverdueTasks } from '@/lib/projectUtils';
+import { computeProjectProgressWeighted, computeTimeConsumed, getOverdueTasks } from '@/lib/projectUtils';
+import useLocalStorage from '@/hooks/useLocalStorage';
 
 export default function ProjectDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
   const { details: project, loading, error, fetchDetails } = useProjectDetails(id);
   const [selectedSlippageId, setSelectedSlippageId] = useState<number | null>(null);
+  // read configured weights early to avoid changing hook order between renders
+  const [weights] = useLocalStorage('pg:phaseWeights', undefined as any);
 
   // Use shared helpers to compute progress and time consumed
 
@@ -60,7 +63,7 @@ export default function ProjectDetail() {
     );
   }
 
-  const progress = computeProjectProgress(project);
+  const progress = computeProjectProgressWeighted(project, weights);
   const timeConsumed = computeTimeConsumed(project);
   const overdueTasks = getOverdueTasks(project);
 

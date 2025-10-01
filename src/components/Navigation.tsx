@@ -1,6 +1,6 @@
 import { Link, useLocation } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
-import { BarChart3, FolderOpen, Plus, FileText } from 'lucide-react';
+import { BarChart3, FolderOpen, Plus, FileText, Settings } from 'lucide-react';
 
 export function Navigation() {
   const location = useLocation();
@@ -24,7 +24,18 @@ export function Navigation() {
                 Tableau de bord
               </Button>
             </Link>
-            
+
+           <Link to="/eb">
+              <Button 
+                variant={location.pathname.startsWith('/eb') ? 'default' : 'ghost'}
+                size="sm"
+                className="flex items-center gap-2"
+              >
+                <FileText className="h-4 w-4" />
+                EB
+              </Button>
+            </Link>
+
             <Link to="/projects">
               <Button 
                 variant={location.pathname === '/projects' ? 'default' : 'ghost'}
@@ -33,6 +44,16 @@ export function Navigation() {
               >
                 <FolderOpen className="h-4 w-4" />
                 Projets
+              </Button>
+            </Link>
+            <Link to="/settings">
+              <Button 
+                variant={location.pathname === '/settings' ? 'default' : 'ghost'}
+                size="sm"
+                className="flex items-center gap-2"
+              >
+                <Settings className="h-4 w-4" />
+                Configuration
               </Button>
             </Link>
             <Link to="/db">
@@ -45,16 +66,7 @@ export function Navigation() {
                 Base de Données
               </Button>
             </Link>
-            <Link to="/eb">
-              <Button 
-                variant={location.pathname.startsWith('/eb') ? 'default' : 'ghost'}
-                size="sm"
-                className="flex items-center gap-2"
-              >
-                <FileText className="h-4 w-4" />
-                EB
-              </Button>
-            </Link>
+            
           </div>
         </div>
 

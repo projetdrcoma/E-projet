@@ -5,6 +5,7 @@ import { Link } from 'react-router-dom';
 import { AlertTriangle, Clock, CheckCircle } from 'lucide-react';
 import { getOverdueTasks } from '@/lib/projectUtils';
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, PieChart, Pie, Cell, Legend, CartesianGrid, LabelList } from 'recharts';
+import { Dialog, DialogTrigger, DialogContent, DialogTitle, DialogHeader } from '@/components/ui/dialog';
 
 export default function Dashboard() {
   // Fonction de suppression de projet
@@ -70,8 +71,19 @@ export default function Dashboard() {
   const departmentData = topNWithOthers(aggregateCounts(projects, 'department'), 8);
   const statusData = aggregateCounts(projects, 'status');
 
-  const barColors = ['#3b82f6', '#60a5fa', '#2563eb', '#3b82f6', '#60a5fa', '#10b981', '#f97316', '#ef4444'];
+  // Distinct palettes per chart
+  const managerColors = ['#2563eb', '#10b981', '#f97316', '#8b5cf6', '#ef4444', '#06b6d4', '#7c3aed', '#f59e0b'];
+  const departmentColors = ['#7c3aed', '#3b82f6', '#06b6d4', '#10b981', '#f97316', '#ef4444', '#60a5fa', '#f59e0b'];
+  const milestoneColors = ['#14b8a6', '#0ea5e9', '#a78bfa', '#f97316', '#ef4444', '#60a5fa', '#84cc16', '#f59e0b'];
   const pieColors = ["#3b82f6", "#10b981", "#f59e0b", "#ef4444", "#8b5cf6"];
+  // Explicit status -> color mapping so 'Terminé' uses green and is consistent
+  const statusColorMap: Record<string, string> = {
+    'En cours': '#3b82f6',      // blue
+    'Non commencé': '#6b7280',  // gray
+    'Suspendu': '#f59e0b',      // amber
+    'Terminé': '#10b981',       // green
+    'Annulé': '#ef4444',        // red
+  };
 
   // No project list on dashboard — dashboards shows only stats and charts.
 
@@ -131,20 +143,43 @@ export default function Dashboard() {
             <CardTitle>Projets par Chef de Projet</CardTitle>
           </CardHeader>
           <CardContent>
-            <div style={{ width: '100%', height: 260 }}>
-              <ResponsiveContainer>
-                <BarChart data={managerData} margin={{ top: 24, right: 16, left: 10, bottom: 70 }}>
-                  <CartesianGrid strokeDasharray="3 3" />
-                  <XAxis dataKey="name" tick={{ fontSize: 12 }} angle={-25} textAnchor="end" interval={0} height={60} />
-                  <YAxis allowDecimals={false} />
-                  <Tooltip />
-                  <Bar dataKey="count">
-                    <LabelList dataKey="count" position="top" />
-                    {managerData.map((d, i) => <Cell key={d.name} fill={barColors[i % barColors.length]} />)}
-                  </Bar>
-                </BarChart>
-              </ResponsiveContainer>
-            </div>
+            <Dialog>
+              <DialogTrigger asChild>
+                <div style={{ width: '100%', height: 260, cursor: 'zoom-in' }} className="focus:outline-none" tabIndex={0}>
+                  <ResponsiveContainer>
+                    <BarChart data={managerData} margin={{ top: 24, right: 16, left: 10, bottom: 70 }}>
+                      <CartesianGrid strokeDasharray="3 3" />
+                      <XAxis dataKey="name" tick={{ fontSize: 12 }} angle={-25} textAnchor="end" interval={0} height={60} />
+                      <YAxis allowDecimals={false} />
+                      <Tooltip />
+                      <Bar dataKey="count">
+                        <LabelList dataKey="count" position="top" />
+                        {managerData.map((d, i) => <Cell key={d.name} fill={managerColors[i % managerColors.length]} />)}
+                      </Bar>
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+              </DialogTrigger>
+              <DialogContent className="w-screen h-screen max-w-none p-6 sm:rounded-none">
+                <DialogHeader>
+                  <DialogTitle>Projets par Chef de Projet — Agrandi (Échap pour fermer)</DialogTitle>
+                </DialogHeader>
+                <div style={{ width: '100%', height: '80vh' }}>
+                  <ResponsiveContainer>
+                    <BarChart data={managerData} margin={{ top: 24, right: 32, left: 20, bottom: 100 }}>
+                      <CartesianGrid strokeDasharray="3 3" />
+                      <XAxis dataKey="name" tick={{ fontSize: 14 }} angle={-35} textAnchor="end" interval={0} height={100} />
+                      <YAxis allowDecimals={false} />
+                      <Tooltip />
+                      <Bar dataKey="count">
+                        <LabelList dataKey="count" position="top" />
+                        {managerData.map((d, i) => <Cell key={d.name} fill={managerColors[i % managerColors.length]} />)}
+                      </Bar>
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+              </DialogContent>
+            </Dialog>
           </CardContent>
         </Card>
 
@@ -153,20 +188,43 @@ export default function Dashboard() {
             <CardTitle>Projets par Département</CardTitle>
           </CardHeader>
           <CardContent>
-            <div style={{ width: '100%', height: 260 }}>
-              <ResponsiveContainer>
-                <BarChart data={departmentData} margin={{ top: 24, right: 16, left: 10, bottom: 70 }}>
-                  <CartesianGrid strokeDasharray="3 3" />
-                  <XAxis dataKey="name" tick={{ fontSize: 12 }} angle={-25} textAnchor="end" interval={0} height={60} />
-                  <YAxis allowDecimals={false} />
-                  <Tooltip />
-                  <Bar dataKey="count">
-                    <LabelList dataKey="count" position="top" />
-                    {departmentData.map((d, i) => <Cell key={d.name} fill={barColors[i % barColors.length]} />)}
-                  </Bar>
-                </BarChart>
-              </ResponsiveContainer>
-            </div>
+            <Dialog>
+              <DialogTrigger asChild>
+                <div style={{ width: '100%', height: 260, cursor: 'zoom-in' }} className="focus:outline-none" tabIndex={0}>
+                  <ResponsiveContainer>
+                    <BarChart data={departmentData} margin={{ top: 24, right: 16, left: 10, bottom: 70 }}>
+                      <CartesianGrid strokeDasharray="3 3" />
+                      <XAxis dataKey="name" tick={{ fontSize: 12 }} angle={-25} textAnchor="end" interval={0} height={60} />
+                      <YAxis allowDecimals={false} />
+                      <Tooltip />
+                      <Bar dataKey="count">
+                        <LabelList dataKey="count" position="top" />
+                        {departmentData.map((d, i) => <Cell key={d.name} fill={departmentColors[i % departmentColors.length]} />)}
+                      </Bar>
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+              </DialogTrigger>
+              <DialogContent className="w-screen h-screen max-w-none p-6 sm:rounded-none">
+                <DialogHeader>
+                  <DialogTitle>Projets par Département — Agrandi (Échap pour fermer)</DialogTitle>
+                </DialogHeader>
+                <div style={{ width: '100%', height: '80vh' }}>
+                  <ResponsiveContainer>
+                    <BarChart data={departmentData} margin={{ top: 24, right: 32, left: 20, bottom: 100 }}>
+                      <CartesianGrid strokeDasharray="3 3" />
+                      <XAxis dataKey="name" tick={{ fontSize: 14 }} angle={-35} textAnchor="end" interval={0} height={100} />
+                      <YAxis allowDecimals={false} />
+                      <Tooltip />
+                      <Bar dataKey="count">
+                        <LabelList dataKey="count" position="top" />
+                        {departmentData.map((d, i) => <Cell key={d.name} fill={departmentColors[i % departmentColors.length]} />)}
+                      </Bar>
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+              </DialogContent>
+            </Dialog>
           </CardContent>
         </Card>
 
@@ -175,18 +233,39 @@ export default function Dashboard() {
             <CardTitle>Projets par Statut</CardTitle>
           </CardHeader>
           <CardContent>
-            <div style={{ width: '100%', height: 260 }}>
-              <ResponsiveContainer>
-                <PieChart>
-                  <Pie data={statusData} dataKey="count" nameKey="name" cx="50%" cy="45%" outerRadius={80} label>
-                    {statusData.map((s, i) => (
-                      <Cell key={s.name} fill={pieColors[i % pieColors.length]} />
-                    ))}
-                  </Pie>
-                  <Legend layout="horizontal" verticalAlign="bottom" align="center" />
-                </PieChart>
-              </ResponsiveContainer>
-            </div>
+            <Dialog>
+              <DialogTrigger asChild>
+                <div style={{ width: '100%', height: 260, cursor: 'zoom-in' }} className="flex items-center justify-center focus:outline-none" tabIndex={0}>
+                  <ResponsiveContainer>
+                    <PieChart>
+                      <Pie data={statusData} dataKey="count" nameKey="name" cx="50%" cy="45%" outerRadius={80} label>
+                        {statusData.map((s, i) => (
+                          <Cell key={s.name} fill={statusColorMap[s.name] ?? pieColors[i % pieColors.length]} />
+                        ))}
+                      </Pie>
+                      <Legend layout="horizontal" verticalAlign="bottom" align="center" />
+                    </PieChart>
+                  </ResponsiveContainer>
+                </div>
+              </DialogTrigger>
+              <DialogContent className="w-screen h-screen max-w-none p-6 sm:rounded-none">
+                <DialogHeader>
+                  <DialogTitle>Projets par Statut — Agrandi (Échap pour fermer)</DialogTitle>
+                </DialogHeader>
+                <div style={{ width: '100%', height: '80vh' }}>
+                  <ResponsiveContainer>
+                    <PieChart>
+                      <Pie data={statusData} dataKey="count" nameKey="name" cx="50%" cy="45%" outerRadius={220} label>
+                          {statusData.map((s, i) => (
+                            <Cell key={s.name} fill={statusColorMap[s.name] ?? pieColors[i % pieColors.length]} />
+                          ))}
+                        </Pie>
+                      <Legend layout="horizontal" verticalAlign="bottom" align="center" />
+                    </PieChart>
+                  </ResponsiveContainer>
+                </div>
+              </DialogContent>
+            </Dialog>
           </CardContent>
         </Card>
 
@@ -197,18 +276,43 @@ export default function Dashboard() {
         </CardHeader>
         <CardContent>
           <div style={{ width: '100%', height: 260 }}>
-            <ResponsiveContainer>
-              <BarChart data={topNWithOthers(aggregateCounts(projects, 'milestone'), 10)} margin={{ top: 24, right: 16, left: 10, bottom: 70 }}>
-                <CartesianGrid strokeDasharray="3 3" />
-                <XAxis dataKey="name" tick={{ fontSize: 12 }} angle={-25} textAnchor="end" interval={0} height={60} />
-                <YAxis allowDecimals={false} />
-                <Tooltip />
-                <Bar dataKey="count">
-                  <LabelList dataKey="count" position="top" />
-                  {topNWithOthers(aggregateCounts(projects, 'milestone'), 10).map((d, i) => <Cell key={d.name} fill={barColors[i % barColors.length]} />)}
-                </Bar>
-              </BarChart>
-            </ResponsiveContainer>
+            <Dialog>
+              <DialogTrigger asChild>
+                <div style={{ width: '100%', height: 260, cursor: 'zoom-in' }} tabIndex={0} className="focus:outline-none">
+                  <ResponsiveContainer>
+                    <BarChart data={topNWithOthers(aggregateCounts(projects, 'milestone'), 10)} margin={{ top: 24, right: 16, left: 10, bottom: 70 }}>
+                      <CartesianGrid strokeDasharray="3 3" />
+                      <XAxis dataKey="name" tick={{ fontSize: 12 }} angle={-25} textAnchor="end" interval={0} height={60} />
+                      <YAxis allowDecimals={false} />
+                      <Tooltip />
+                      <Bar dataKey="count">
+                        <LabelList dataKey="count" position="top" />
+                        {topNWithOthers(aggregateCounts(projects, 'milestone'), 10).map((d, i) => <Cell key={d.name} fill={milestoneColors[i % milestoneColors.length]} />)}
+                      </Bar>
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+              </DialogTrigger>
+              <DialogContent className="w-screen h-screen max-w-none p-6 sm:rounded-none">
+                <DialogHeader>
+                  <DialogTitle>Projets par Jalons — Agrandi (Échap pour fermer)</DialogTitle>
+                </DialogHeader>
+                <div style={{ width: '100%', height: '80vh' }}>
+                  <ResponsiveContainer>
+                    <BarChart data={topNWithOthers(aggregateCounts(projects, 'milestone'), 10)} margin={{ top: 24, right: 32, left: 20, bottom: 100 }}>
+                      <CartesianGrid strokeDasharray="3 3" />
+                      <XAxis dataKey="name" tick={{ fontSize: 14 }} angle={-35} textAnchor="end" interval={0} height={100} />
+                      <YAxis allowDecimals={false} />
+                      <Tooltip />
+                      <Bar dataKey="count">
+                        <LabelList dataKey="count" position="top" />
+                        {topNWithOthers(aggregateCounts(projects, 'milestone'), 10).map((d, i) => <Cell key={d.name} fill={milestoneColors[i % milestoneColors.length]} />)}
+                      </Bar>
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+              </DialogContent>
+            </Dialog>
           </div>
         </CardContent>
       </Card>

@@ -7,13 +7,14 @@ import { Progress } from '@/components/ui/progress';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Link } from 'react-router-dom';
 import { Eye } from 'lucide-react';
-import { computeProjectProgress, computeTimeConsumed, getOverdueTasks } from '@/lib/projectUtils';
+import { computeProjectProgressWeighted, computeTimeConsumed, getOverdueTasks } from '@/lib/projectUtils';
 import { Input } from '@/components/ui/input';
 import { Select, SelectTrigger, SelectContent, SelectItem, SelectValue } from '@/components/ui/select';
 import useLocalStorage from '@/hooks/useLocalStorage';
 
 export default function Projects() {
   const { projects } = useApiProjects();
+  const [weights] = useLocalStorage('pg:phaseWeights', undefined as any);
 
   const [q, setQ] = useLocalStorage<string>('projects.q', '');
   const [filterManager, setFilterManager] = useLocalStorage<string>('projects.filterManager', '');
@@ -154,7 +155,7 @@ export default function Projects() {
               </TableHeader>
               <TableBody>
                 {filteredProjects.slice((page-1)*pageSize, page*pageSize).map((project) => {
-                  let progress = project.currentProgress != null ? Number(project.currentProgress) : computeProjectProgress(project);
+                  let progress = project.currentProgress != null ? Number(project.currentProgress) : computeProjectProgressWeighted(project, weights);
                   let timeConsumed = project.timeConsumed != null ? Number(project.timeConsumed) : computeTimeConsumed(project);
                   let overdueTasks = project.overdueCount != null ? Number(project.overdueCount) : getOverdueTasks(project);
 

@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
+import useLocalStorage from '@/hooks/useLocalStorage';
+import { computeProjectProgressWeighted } from '@/lib/projectUtils';
 import { ProjectChart } from '@/components/ProjectChart';
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, Cell, LabelList } from 'recharts';
 
@@ -106,6 +108,7 @@ export default function ProjectSummary() {
   // Additional KPI computations: average planned/actual durations, project health, slippage stats
   const project = summary.project;
   const projectTasks = project?.tasks || [];
+  const [weights] = useLocalStorage('pg:phaseWeights', undefined as any);
 
   // average planned and actual task durations (days)
   let avgPlannedTaskDays: number | null = null;
@@ -134,7 +137,7 @@ export default function ProjectSummary() {
   const now = new Date();
   const plannedStart = project?.plannedStartDate ? new Date(project.plannedStartDate) : (project?.planned_start_date ? new Date(project.planned_start_date) : null);
   const plannedEnd = project?.plannedEndDate ? new Date(project.plannedEndDate) : (project?.planned_end_date ? new Date(project.planned_end_date) : null);
-  const overallProgress = projectTasks.length ? Math.round(projectTasks.reduce((s:any,t:any)=>s+(Number(t.progress||0)),0)/projectTasks.length) : 0;
+  const overallProgress = projectTasks.length ? computeProjectProgressWeighted(project, weights) : 0;
   let timeConsumedPct = 0;
   if (plannedStart && plannedEnd && now >= plannedStart) {
     timeConsumedPct = now > plannedEnd ? 100 : Math.round(((now.getTime()-plannedStart.getTime())/(plannedEnd.getTime()-plannedStart.getTime()))*100);
@@ -260,15 +263,7 @@ export default function ProjectSummary() {
           {/* @ts-ignore */}
           <ProjectChart project={{ ...summary.project, progressHistory: summary.chartData || summary.project?.progressHistory, slippages: summary.slippages || summary.project?.slippages }} showMetrics={true} />
         </div>
-        <div className="col-span-1 space-y-4">
-          <div className="p-4 border rounded bg-white">
-            <h4 className="font-semibold">Informations</h4>
-            <div>Chef de projet: {summary.project?.projectManager}</div>
-            <div>Statut: {summary.project?.status}</div>
-            <div>Début prévu: {summary.project?.plannedStartDate ? new Date(summary.project.plannedStartDate).toLocaleDateString('fr-FR') : '—'}</div>
-            <div>Fin prévue: {summary.project?.plannedEndDate ? new Date(summary.project.plannedEndDate).toLocaleDateString('fr-FR') : '—'}</div>
-          </div>
-        </div>
+        {/* Informations panel removed as requested */}
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">

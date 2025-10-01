@@ -10,6 +10,7 @@ import EBForm from "./pages/EBForm";
 import EBDetail from "./pages/EBDetail";
 import ProjectForm from "./pages/ProjectForm";
 import DbImport from "./pages/DbImport";
+import Settings from "./pages/Settings";
 import ProjectSummary from "./pages/ProjectSummary";
 import ProjectDetail from "./pages/ProjectDetail";
 import { Navigation } from "./components/Navigation";
@@ -35,6 +36,7 @@ const App = () => (
             <Route path="/eb" element={<EBList />} />
             <Route path="/eb/new" element={<EBForm />} />
             <Route path="/eb/:id" element={<EBDetail />} />
+            <Route path="/settings" element={<Settings />} />
             {/* ADD ALL CUSTOM ROUTES ABOVE THE CATCH-ALL "*" ROUTE */}
             <Route path="/db" element={<DbImport />} />
             <Route path="*" element={<NotFound />} />
