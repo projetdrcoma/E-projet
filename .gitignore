@@ -12,6 +12,11 @@ dist
 dist-ssr
 *.local
 
+# Local sqlite databases and backups
+database_local.sqlite
+backend/database-fallback.sqlite
+*.sqlite.backup-*
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json

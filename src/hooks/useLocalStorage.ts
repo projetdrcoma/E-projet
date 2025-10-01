@@ -1,25 +1,25 @@
 import { useState, useEffect } from 'react';
 
-export function useLocalStorage<T>(key: string, initialValue: T) {
-  const [storedValue, setStoredValue] = useState<T>(() => {
+// Simple useLocalStorage hook: stores a value under the given key and keeps it in sync
+export default function useLocalStorage<T>(key: string, initialValue: T) {
+  const [state, setState] = useState<T>(() => {
     try {
-      const item = window.localStorage.getItem(key);
-      return item ? JSON.parse(item) : initialValue;
-    } catch (error) {
-      console.error(`Error reading localStorage key "${key}":`, error);
+      if (typeof window === 'undefined') return initialValue;
+      const raw = window.localStorage.getItem(key);
+      return raw ? (JSON.parse(raw) as T) : initialValue;
+    } catch {
       return initialValue;
     }
   });
 
-  const setValue = (value: T | ((val: T) => T)) => {
+  useEffect(() => {
     try {
-      const valueToStore = value instanceof Function ? value(storedValue) : value;
-      setStoredValue(valueToStore);
-      window.localStorage.setItem(key, JSON.stringify(valueToStore));
-    } catch (error) {
-      console.error(`Error setting localStorage key "${key}":`, error);
+      if (typeof window === 'undefined') return;
+      window.localStorage.setItem(key, JSON.stringify(state));
+    } catch {
+      // ignore write errors (e.g., storage disabled)
     }
-  };
+  }, [key, state]);
 
-  return [storedValue, setValue] as const;
+  return [state, setState] as const;
 }

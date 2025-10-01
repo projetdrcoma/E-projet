@@ -1,4 +1,4 @@
-import { useLocalStorage } from './useLocalStorage';
+import useLocalStorage from '@/hooks/useLocalStorage';
 import { Project, ProjectProgress } from '../types/project';
 
 export function useProjects() {

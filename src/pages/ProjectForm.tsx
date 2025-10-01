@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
-import { useProjects } from '../hooks/useProjects';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { useApiProjects } from '../hooks/useApiProjects';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -9,6 +9,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { ArrowLeft, Save } from 'lucide-react';
 import { Project, Department, ProjectManager, ProjectType, Milestone, ProjectStatus } from '../types/project';
+import { camelizeKeys } from '../lib/utils';
 import { useToast } from '@/hooks/use-toast';
 
 const departments: Department[] = [
@@ -19,11 +20,8 @@ const departments: Department[] = [
   'INTERVENTION',
   'TRANSVERSES/OMG'
 ];
-
-const projectManagers: ProjectManager[] = ['Mamy', 'Hery', 'Sarobidy', 'Zara'];
-
+const projectManagers: ProjectManager[] = ['Mamy Hery', 'Sarobidy', 'Zara'];
 const projectTypes: ProjectType[] = ['Agile', 'TTM', 'Mixte'];
-
 const milestones: Milestone[] = [
   'PLANIFICATION DU PROJET (T-1/T0)',
   'MISE EN ŒUVRE (T1/T2)',
@@ -31,13 +29,13 @@ const milestones: Milestone[] = [
   'ÉVALUATION (T4)',
   'CLOTURE'
 ];
-
-const statuses: ProjectStatus[] = ['Non commencé', 'En cours', 'En attente', 'Annulé', 'Terminé'];
+const statuses: ProjectStatus[] = ['Non commencé', 'En cours', 'Suspendu', 'Annulé', 'Terminé'];
 
 export default function ProjectForm() {
   const { id } = useParams();
+  const [search] = useSearchParams();
   const navigate = useNavigate();
-  const { addProject, updateProject, getProject } = useProjects();
+  const { addProject, updateProject, fetchProjects } = useApiProjects();
   const { toast } = useToast();
   const isEditing = Boolean(id);
 
@@ -53,32 +51,75 @@ export default function ProjectForm() {
     plannedEndDate: '',
     actualStartDate: '',
     actualEndDate: '',
+    ebReference: '',
   });
 
+  // Pré-remplir le formulaire en mode édition
   useEffect(() => {
     if (isEditing && id) {
-      const project = getProject(id);
-      if (project) {
-        setFormData({
-          name: project.name,
-          description: project.description,
-          department: project.department,
-          projectManager: project.projectManager,
-          type: project.type,
-          milestone: project.milestone,
-          status: project.status,
-          plannedStartDate: project.plannedStartDate.split('T')[0],
-          plannedEndDate: project.plannedEndDate.split('T')[0],
-          actualStartDate: project.actualStartDate?.split('T')[0] || '',
-          actualEndDate: project.actualEndDate?.split('T')[0] || '',
-        });
-      }
+      (async () => {
+        try {
+          const supabase = (await import('../lib/supabase')).default;
+          const { data: project, error } = await supabase.from('projects').select('*').eq('id', id).maybeSingle();
+          if (error) throw error;
+          if (project) {
+            // Normalize keys so we support both snake_case and camelCase responses
+            const proj = camelizeKeys<any>(project);
+            const fmt = (d: any) => d ? new Date(d).toISOString().slice(0,10) : '';
+            setFormData({
+              name: proj.name || proj.nom || '',
+              description: proj.description || '',
+              department: proj.department || '',
+              projectManager: proj.projectManager || proj.project_manager || '',
+              type: proj.type || '',
+              milestone: proj.milestone || '',
+              status: proj.status || 'Non commencé',
+              plannedStartDate: fmt(proj.plannedStartDate || proj.planned_start_date),
+              plannedEndDate: fmt(proj.plannedEndDate || proj.planned_end_date),
+              actualStartDate: fmt(proj.actualStartDate || proj.actual_start_date),
+              actualEndDate: fmt(proj.actualEndDate || proj.actual_end_date),
+              ebReference: proj.ebReference || proj.eb_reference || '',
+            });
+          }
+        } catch (e) {
+          console.warn('Could not load project for edit:', e);
+        }
+      })();
     }
-  }, [id, isEditing, getProject]);
+  }, [id, isEditing]);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  // Pré-remplir depuis un EB si fromEb est présent
+  useEffect(() => {
+    const fromEb = search.get('fromEb');
+    if (!fromEb) return;
+    (async () => {
+      try {
+        const supabase = (await import('../lib/supabase')).default;
+        const { data: eb, error } = await supabase
+          .from('ebs')
+          .select('*')
+          .eq('id', fromEb)
+          .maybeSingle();
+        if (error || !eb) return;
+  const utils = await import('../lib/utils');
+  const c: any = utils.camelizeKeys(eb as any);
+        setFormData(prev => ({
+          ...prev,
+          name: '', // Ne plus pré-remplir le nom avec la référence EB
+          description: [c.description, c.objective].filter(Boolean).join('\n\n') || prev.description,
+          department: c.department || prev.department,
+          ebReference: c.reference || '', // Stocker la référence EB dans le champ dédié
+        }));
+      } catch {}
+    })();
+  }, [search]);
+
+  const handleInputChange = (field: string, value: string) => {
+    setFormData(prev => ({ ...prev, [field]: value }));
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    
     if (!formData.name || !formData.department || !formData.projectManager || 
         !formData.type || !formData.milestone || !formData.plannedStartDate || 
         !formData.plannedEndDate) {
@@ -89,50 +130,78 @@ export default function ProjectForm() {
       });
       return;
     }
-
-    const projectData = {
-      ...formData,
-      plannedStartDate: new Date(formData.plannedStartDate).toISOString(),
-      plannedEndDate: new Date(formData.plannedEndDate).toISOString(),
-      actualStartDate: formData.actualStartDate ? new Date(formData.actualStartDate).toISOString() : undefined,
-      actualEndDate: formData.actualEndDate ? new Date(formData.actualEndDate).toISOString() : undefined,
-      tasks: [],
-      evolutions: [],
-      risks: [],
-    };
-
     try {
       if (isEditing && id) {
-        updateProject(id, projectData);
-        toast({
-          title: "Succès",
-          description: "Projet modifié avec succès",
+        const updated = await updateProject(Number(id), {
+          name: formData.name,
+          description: formData.description,
+          department: formData.department,
+          projectManager: formData.projectManager,
+          type: formData.type,
+          milestone: formData.milestone,
+          status: formData.status,
+          plannedStartDate: new Date(formData.plannedStartDate).toISOString(),
+          plannedEndDate: new Date(formData.plannedEndDate).toISOString(),
+          actualStartDate: formData.actualStartDate ? new Date(formData.actualStartDate).toISOString() : undefined,
+          actualEndDate: formData.actualEndDate ? new Date(formData.actualEndDate).toISOString() : undefined,
+          ebReference: formData.ebReference || undefined,
         });
+        if (!updated) {
+          console.error('Project update failed', fetchProjects);
+          toast({ title: 'Erreur', description: 'La modification du projet a échoué.', variant: 'destructive' });
+          return;
+        }
+        // If project is marked as Terminé, set linked EBs to Implémentée
+        try {
+          if (formData.status === 'Terminé') {
+            const supabase = (await import('../lib/supabase')).default;
+            await supabase.from('ebs').update({ status: 'Implémentée' }).eq('project_id', id);
+          }
+        } catch (e) { console.warn('Could not update linked EB statuses:', e); }
+        toast({ title: 'Projet modifié avec succès' });
       } else {
-        addProject(projectData);
-        toast({
-          title: "Succès",
-          description: "Projet créé avec succès",
+        const created = await addProject({
+          name: formData.name,
+          description: formData.description,
+          department: formData.department,
+          projectManager: formData.projectManager,
+          type: formData.type,
+          milestone: formData.milestone,
+          status: formData.status,
+          plannedStartDate: new Date(formData.plannedStartDate).toISOString(),
+          plannedEndDate: new Date(formData.plannedEndDate).toISOString(),
+          actualStartDate: formData.actualStartDate ? new Date(formData.actualStartDate).toISOString() : undefined,
+          actualEndDate: formData.actualEndDate ? new Date(formData.actualEndDate).toISOString() : undefined,
+          ebReference: formData.ebReference || undefined,
         });
+        if (!created) {
+          console.error('Project create failed');
+          toast({ title: 'Erreur', description: 'Impossible de créer le projet. Vérifiez les logs.', variant: 'destructive' });
+          return;
+        }
+        // Si on vient d'un EB, lier le projet créé
+        const fromEb = search.get('fromEb');
+        if (fromEb) {
+          try {
+            const supabase = (await import('../lib/supabase')).default;
+            await supabase.from('ebs').update({ project_id: created.id }).eq('id', fromEb);
+          } catch (e) {
+            console.warn('Lien EB -> Projet échoué', e);
+          }
+        }
+        toast({ title: 'Projet enregistré avec succès' });
       }
-      navigate('/');
-    } catch (error) {
-      toast({
-        title: "Erreur",
-        description: "Une erreur est survenue lors de la sauvegarde",
-        variant: "destructive",
-      });
+      await fetchProjects();
+      navigate(-1);
+    } catch (err) {
+      toast({ title: 'Erreur lors de l’enregistrement', description: String(err), variant: 'destructive' });
     }
-  };
-
-  const handleInputChange = (field: string, value: string) => {
-    setFormData(prev => ({ ...prev, [field]: value }));
   };
 
   return (
     <div className="p-6 max-w-4xl mx-auto">
       <div className="flex items-center gap-4 mb-6">
-        <Button variant="ghost" onClick={() => navigate('/')}>
+        <Button variant="ghost" onClick={() => navigate('/')}> 
           <ArrowLeft className="h-4 w-4 mr-2" />
           Retour
         </Button>
@@ -140,7 +209,6 @@ export default function ProjectForm() {
           {isEditing ? 'Modifier le Projet' : 'Nouveau Projet'}
         </h1>
       </div>
-
       <form onSubmit={handleSubmit}>
         <Card>
           <CardHeader>
@@ -158,7 +226,6 @@ export default function ProjectForm() {
                   required
                 />
               </div>
-
               <div className="space-y-2">
                 <Label htmlFor="department">Département *</Label>
                 <Select value={formData.department} onValueChange={(value) => handleInputChange('department', value)}>
@@ -173,7 +240,6 @@ export default function ProjectForm() {
                 </Select>
               </div>
             </div>
-
             <div className="space-y-2">
               <Label htmlFor="description">Description</Label>
               <Textarea
@@ -181,54 +247,56 @@ export default function ProjectForm() {
                 value={formData.description}
                 onChange={(e) => handleInputChange('description', e.target.value)}
                 placeholder="Description du projet"
-                rows={3}
               />
             </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              <div className="space-y-2">
-                <Label htmlFor="projectManager">Chef de Projet *</Label>
-                <Select value={formData.projectManager} onValueChange={(value) => handleInputChange('projectManager', value)}>
-                  <SelectTrigger>
-                    <SelectValue placeholder="Sélectionner un chef de projet" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {projectManagers.map((manager) => (
-                      <SelectItem key={manager} value={manager}>{manager}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-
-              <div className="space-y-2">
-                <Label htmlFor="type">Type *</Label>
-                <Select value={formData.type} onValueChange={(value) => handleInputChange('type', value)}>
-                  <SelectTrigger>
-                    <SelectValue placeholder="Sélectionner un type" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {projectTypes.map((type) => (
-                      <SelectItem key={type} value={type}>{type}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-
-              <div className="space-y-2">
-                <Label htmlFor="milestone">Jalon *</Label>
-                <Select value={formData.milestone} onValueChange={(value) => handleInputChange('milestone', value)}>
-                  <SelectTrigger>
-                    <SelectValue placeholder="Sélectionner un jalon" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {milestones.map((milestone) => (
-                      <SelectItem key={milestone} value={milestone}>{milestone}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
+            <div className="space-y-2">
+              <Label htmlFor="ebReference">Référence EB</Label>
+              <Input
+                id="ebReference"
+                value={formData.ebReference}
+                onChange={(e) => handleInputChange('ebReference', e.target.value)}
+                placeholder="Référence de l'Expression de Besoin (ex: EB-IT-2024-001)"
+              />
             </div>
-
+            <div className="space-y-2">
+              <Label htmlFor="projectManager">Chef de projet *</Label>
+              <Select value={formData.projectManager} onValueChange={(value) => handleInputChange('projectManager', value)}>
+                <SelectTrigger>
+                  <SelectValue placeholder="Sélectionner un chef de projet" />
+                </SelectTrigger>
+                <SelectContent>
+                  {projectManagers.map((manager) => (
+                    <SelectItem key={manager} value={manager}>{manager}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="type">Type *</Label>
+              <Select value={formData.type} onValueChange={(value) => handleInputChange('type', value)}>
+                <SelectTrigger>
+                  <SelectValue placeholder="Sélectionner un type" />
+                </SelectTrigger>
+                <SelectContent>
+                  {projectTypes.map((type) => (
+                    <SelectItem key={type} value={type}>{type}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="milestone">Jalon *</Label>
+              <Select value={formData.milestone} onValueChange={(value) => handleInputChange('milestone', value)}>
+                <SelectTrigger>
+                  <SelectValue placeholder="Sélectionner un jalon" />
+                </SelectTrigger>
+                <SelectContent>
+                  {milestones.map((milestone) => (
+                    <SelectItem key={milestone} value={milestone}>{milestone}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
             <div className="space-y-2">
               <Label htmlFor="status">Statut</Label>
               <Select value={formData.status} onValueChange={(value) => handleInputChange('status', value)}>
@@ -242,7 +310,6 @@ export default function ProjectForm() {
                 </SelectContent>
               </Select>
             </div>
-
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div className="space-y-2">
                 <Label htmlFor="plannedStartDate">Date de Début Prévisionnelle *</Label>
@@ -254,7 +321,6 @@ export default function ProjectForm() {
                   required
                 />
               </div>
-
               <div className="space-y-2">
                 <Label htmlFor="plannedEndDate">Date de Fin Prévisionnelle *</Label>
                 <Input
@@ -266,7 +332,6 @@ export default function ProjectForm() {
                 />
               </div>
             </div>
-
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div className="space-y-2">
                 <Label htmlFor="actualStartDate">Date de Début Réelle</Label>
@@ -277,7 +342,6 @@ export default function ProjectForm() {
                   onChange={(e) => handleInputChange('actualStartDate', e.target.value)}
                 />
               </div>
-
               <div className="space-y-2">
                 <Label htmlFor="actualEndDate">Date de Fin Réelle</Label>
                 <Input
@@ -288,9 +352,8 @@ export default function ProjectForm() {
                 />
               </div>
             </div>
-
             <div className="flex justify-end gap-4">
-              <Button type="button" variant="outline" onClick={() => navigate('/')}>
+              <Button type="button" variant="outline" onClick={() => navigate('/')}> 
                 Annuler
               </Button>
               <Button type="submit">

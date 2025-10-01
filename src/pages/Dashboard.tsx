@@ -1,22 +1,25 @@
-import { useProjects } from '../hooks/useProjects';
+import React, { useMemo } from 'react';
+import { useApiProjects } from '../hooks/useApiProjects';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
-import { Progress } from '@/components/ui/progress';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Link } from 'react-router-dom';
-import { Eye, AlertTriangle, Clock, CheckCircle } from 'lucide-react';
+import { AlertTriangle, Clock, CheckCircle } from 'lucide-react';
+import { getOverdueTasks } from '@/lib/projectUtils';
+import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, PieChart, Pie, Cell, Legend, CartesianGrid, LabelList } from 'recharts';
 
 export default function Dashboard() {
-  const { projects, calculateProjectProgress, calculateTimeConsumed, getOverdueTasks } = useProjects();
+  // Fonction de suppression de projet
+  // (Déjà déclarée plus haut, suppression de la duplication)
+  const { projects, loading, error } = useApiProjects();
 
+  // Use shared helpers computeProjectProgress / computeTimeConsumed
+  // local helpers removed — use shared functions from projectUtils
   const getStatusColor = (status: string) => {
     switch (status) {
       case 'Terminé':
         return 'bg-green-500/10 text-green-600 border-green-500/20';
       case 'En cours':
         return 'bg-blue-500/10 text-blue-600 border-blue-500/20';
-      case 'En attente':
+      case 'Suspendu':
         return 'bg-yellow-500/10 text-yellow-600 border-yellow-500/20';
       case 'Annulé':
         return 'bg-red-500/10 text-red-600 border-red-500/20';
@@ -25,7 +28,8 @@ export default function Dashboard() {
     }
   };
 
-  const getDepartmentColor = (department: string) => {
+  const getDepartmentColor = (department) => {
+    if (!department) return 'bg-gray-500/10 text-gray-600 border-gray-500/20';
     const colors = [
       'bg-purple-500/10 text-purple-600 border-purple-500/20',
       'bg-blue-500/10 text-blue-600 border-blue-500/20',
@@ -43,6 +47,33 @@ export default function Dashboard() {
     termines: projects.filter(p => p.status === 'Terminé').length,
     enRetard: projects.filter(p => getOverdueTasks(p) > 0).length,
   };
+
+  // Helpers for chart data
+  const aggregateCounts = (items: any[], key: string) => {
+    const map = new Map<string, number>();
+    (items || []).forEach((p: any) => {
+      const k = p && p[key] ? String(p[key]) : 'Inconnu';
+      map.set(k, (map.get(k) || 0) + 1);
+    });
+    return Array.from(map.entries()).map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count);
+  };
+
+  const topNWithOthers = (data, n = 8) => {
+    if (!data || data.length <= n) return data || [];
+    const top = data.slice(0, n);
+    const others = data.slice(n).reduce((s, d) => s + d.count, 0);
+    if (others > 0) top.push({ name: 'Autres', count: others });
+    return top;
+  };
+
+  const managerData = topNWithOthers(aggregateCounts(projects, 'projectManager'), 8);
+  const departmentData = topNWithOthers(aggregateCounts(projects, 'department'), 8);
+  const statusData = aggregateCounts(projects, 'status');
+
+  const barColors = ['#3b82f6', '#60a5fa', '#2563eb', '#3b82f6', '#60a5fa', '#10b981', '#f97316', '#ef4444'];
+  const pieColors = ["#3b82f6", "#10b981", "#f59e0b", "#ef4444", "#8b5cf6"];
+
+  // No project list on dashboard — dashboards shows only stats and charts.
 
   return (
     <div className="p-6 max-w-7xl mx-auto space-y-6">
@@ -93,90 +124,97 @@ export default function Dashboard() {
         </Card>
       </div>
 
-      {/* Liste des projets */}
+  {/* Graphiques: projets par manager / département / statut / jalon */}
+  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <Card>
+          <CardHeader>
+            <CardTitle>Projets par Chef de Projet</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div style={{ width: '100%', height: 260 }}>
+              <ResponsiveContainer>
+                <BarChart data={managerData} margin={{ top: 24, right: 16, left: 10, bottom: 70 }}>
+                  <CartesianGrid strokeDasharray="3 3" />
+                  <XAxis dataKey="name" tick={{ fontSize: 12 }} angle={-25} textAnchor="end" interval={0} height={60} />
+                  <YAxis allowDecimals={false} />
+                  <Tooltip />
+                  <Bar dataKey="count">
+                    <LabelList dataKey="count" position="top" />
+                    {managerData.map((d, i) => <Cell key={d.name} fill={barColors[i % barColors.length]} />)}
+                  </Bar>
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle>Projets par Département</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div style={{ width: '100%', height: 260 }}>
+              <ResponsiveContainer>
+                <BarChart data={departmentData} margin={{ top: 24, right: 16, left: 10, bottom: 70 }}>
+                  <CartesianGrid strokeDasharray="3 3" />
+                  <XAxis dataKey="name" tick={{ fontSize: 12 }} angle={-25} textAnchor="end" interval={0} height={60} />
+                  <YAxis allowDecimals={false} />
+                  <Tooltip />
+                  <Bar dataKey="count">
+                    <LabelList dataKey="count" position="top" />
+                    {departmentData.map((d, i) => <Cell key={d.name} fill={barColors[i % barColors.length]} />)}
+                  </Bar>
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle>Projets par Statut</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div style={{ width: '100%', height: 260 }}>
+              <ResponsiveContainer>
+                <PieChart>
+                  <Pie data={statusData} dataKey="count" nameKey="name" cx="50%" cy="45%" outerRadius={80} label>
+                    {statusData.map((s, i) => (
+                      <Cell key={s.name} fill={pieColors[i % pieColors.length]} />
+                    ))}
+                  </Pie>
+                  <Legend layout="horizontal" verticalAlign="bottom" align="center" />
+                </PieChart>
+              </ResponsiveContainer>
+            </div>
+          </CardContent>
+        </Card>
+
+      {/* Projets par Jalons (milestone) */}
       <Card>
         <CardHeader>
-          <CardTitle>Liste des Projets</CardTitle>
+          <CardTitle>Projets par Jalons</CardTitle>
         </CardHeader>
         <CardContent>
-          {projects.length === 0 ? (
-            <div className="text-center py-8">
-              <p className="text-muted-foreground mb-4">Aucun projet créé pour le moment</p>
-              <Link to="/projects/new">
-                <Button>Créer votre premier projet</Button>
-              </Link>
-            </div>
-          ) : (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Nom du Projet</TableHead>
-                  <TableHead>Département</TableHead>
-                  <TableHead>Chef de Projet</TableHead>
-                  <TableHead>Statut</TableHead>
-                  <TableHead>Avancement</TableHead>
-                  <TableHead>Délai Consommé</TableHead>
-                  <TableHead>Tâches en Retard</TableHead>
-                  <TableHead>Actions</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {projects.map((project) => {
-                  const progress = calculateProjectProgress(project);
-                  const timeConsumed = calculateTimeConsumed(project);
-                  const overdueTasks = getOverdueTasks(project);
-
-                  return (
-                    <TableRow key={project.id}>
-                      <TableCell className="font-medium">{project.name}</TableCell>
-                      <TableCell>
-                        <Badge className={getDepartmentColor(project.department)}>
-                          {project.department}
-                        </Badge>
-                      </TableCell>
-                      <TableCell>{project.projectManager}</TableCell>
-                      <TableCell>
-                        <Badge className={getStatusColor(project.status)}>
-                          {project.status}
-                        </Badge>
-                      </TableCell>
-                      <TableCell>
-                        <div className="flex items-center gap-2">
-                          <Progress value={progress} className="w-16" />
-                          <span className="text-sm text-muted-foreground">{progress}%</span>
-                        </div>
-                      </TableCell>
-                      <TableCell>
-                        <div className="flex items-center gap-2">
-                          <Progress 
-                            value={timeConsumed} 
-                            className={`w-16 ${timeConsumed > progress ? 'text-red-500' : ''}`} 
-                          />
-                          <span className="text-sm text-muted-foreground">{timeConsumed}%</span>
-                        </div>
-                      </TableCell>
-                      <TableCell>
-                        {overdueTasks > 0 ? (
-                          <Badge variant="destructive">{overdueTasks}</Badge>
-                        ) : (
-                          <span className="text-muted-foreground">0</span>
-                        )}
-                      </TableCell>
-                      <TableCell>
-                        <Link to={`/projects/${project.id}`}>
-                          <Button variant="ghost" size="sm">
-                            <Eye className="h-4 w-4" />
-                          </Button>
-                        </Link>
-                      </TableCell>
-                    </TableRow>
-                  );
-                })}
-              </TableBody>
-            </Table>
-          )}
+          <div style={{ width: '100%', height: 260 }}>
+            <ResponsiveContainer>
+              <BarChart data={topNWithOthers(aggregateCounts(projects, 'milestone'), 10)} margin={{ top: 24, right: 16, left: 10, bottom: 70 }}>
+                <CartesianGrid strokeDasharray="3 3" />
+                <XAxis dataKey="name" tick={{ fontSize: 12 }} angle={-25} textAnchor="end" interval={0} height={60} />
+                <YAxis allowDecimals={false} />
+                <Tooltip />
+                <Bar dataKey="count">
+                  <LabelList dataKey="count" position="top" />
+                  {topNWithOthers(aggregateCounts(projects, 'milestone'), 10).map((d, i) => <Cell key={d.name} fill={barColors[i % barColors.length]} />)}
+                </Bar>
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
         </CardContent>
       </Card>
+      </div>
+
+      {/* No project table on dashboard; the Projects menu contains the list */}
     </div>
   );
 }

@@ -1,12 +1,12 @@
 export type Department = 'SERVICE CLIENTS' | 'RECOUVREMENT' | 'BACK OFFICE' | 'CLIENTS À VALEUR' | 'INTERVENTION' | 'TRANSVERSES/OMG';
 
-export type ProjectManager = 'Mamy' | 'Hery' | 'Sarobidy' | 'Zara';
+export type ProjectManager = 'Mamy Hery' | 'Sarobidy' | 'Zara';
 
 export type ProjectType = 'Agile' | 'TTM' | 'Mixte';
 
 export type Milestone = 'PLANIFICATION DU PROJET (T-1/T0)' | 'MISE EN ŒUVRE (T1/T2)' | 'DEPLOIEMENT/MEP (T3)' | 'ÉVALUATION (T4)' | 'CLOTURE';
 
-export type ProjectStatus = 'Non commencé' | 'En cours' | 'En attente' | 'Annulé' | 'Terminé';
+export type ProjectStatus = 'Non commencé' | 'En cours' | 'Suspendu' | 'Annulé' | 'Terminé';
 
 export type TaskPhase = 'Conception' | 'Développement' | 'Test/Correction' | 'Déploiement';
 
@@ -32,13 +32,7 @@ export interface Task {
   assignee?: string;
 }
 
-export interface Evolution {
-  id: string;
-  description: string;
-  impact: string;
-  dateAdded: string;
-  impactOnSchedule: number; // days
-}
+// Evolution type removed: replaced by EB domain stored in `ebs` table
 
 export interface Risk {
   id: string;
@@ -63,8 +57,13 @@ export interface Project {
   plannedEndDate: string;
   actualStartDate?: string;
   actualEndDate?: string;
+  ebReference?: string; // Référence EB si créé depuis un EB
+  // Enriched fields returned by backend for dashboard convenience
+  currentProgress?: number;
+  timeConsumed?: number;
+  overdueCount?: number;
   tasks: Task[];
-  evolutions: Evolution[];
+  // evolutions removed: use EB list (Expressions de Besoin) instead
   risks: Risk[];
   createdAt: string;
   updatedAt: string;
