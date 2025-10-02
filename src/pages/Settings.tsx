@@ -1,7 +1,9 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import useLocalStorage from '@/hooks/useLocalStorage';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
+import supabase from '@/lib/supabase';
+import { useAuth } from '@/context/AuthContext';
 
 export default function Settings() {
   const [weights, setWeights] = useLocalStorage('pg:phaseWeights', {
@@ -69,6 +71,84 @@ export default function Settings() {
           </div>
         </CardContent>
       </Card>
+
+      {/* Admin: user management */}
+      <AdminUsers />
     </div>
+  );
+}
+
+function AdminUsers() {
+  const { user } = useAuth();
+  const [list, setList] = useState<any[]>([]);
+  const [u, setU] = useState({ username: '', password: '', role: 'user' });
+  const [loading, setLoading] = useState(false);
+
+  const load = async () => {
+    setLoading(true);
+    const { data } = await supabase.from('app_users').select('id,username,role');
+    setList(data || []);
+    setLoading(false);
+  };
+
+  useEffect(() => { if (user?.role === 'admin') load(); }, [user]);
+
+  if (!user || user.role !== 'admin') return null;
+
+  const add = async () => {
+    if (!u.username || !u.password) return;
+    await supabase.from('app_users').insert([{ username: u.username, password: u.password, role: u.role }]);
+    setU({ username: '', password: '', role: 'user' });
+    await load();
+  };
+  const del = async (id: any) => { await supabase.from('app_users').delete().eq('id', id); await load(); };
+  const promote = async (id: any, role: string) => { await supabase.from('app_users').update({ role }).eq('id', id); await load(); };
+
+  return (
+    <Card className="mt-8">
+      <CardHeader>
+        <CardTitle>Gestion des utilisateurs (Admin)</CardTitle>
+      </CardHeader>
+      <CardContent>
+        <div className="space-y-4">
+          <div className="grid grid-cols-3 gap-2 max-w-xl">
+            <input className="border px-2 py-1 rounded" placeholder="username" value={u.username} onChange={(e)=>setU({...u, username:e.target.value})} />
+            <input className="border px-2 py-1 rounded" placeholder="password" value={u.password} onChange={(e)=>setU({...u, password:e.target.value})} />
+            <select className="border px-2 py-1 rounded" value={u.role} onChange={(e)=>setU({...u, role:e.target.value})}>
+              <option value="user">user</option>
+              <option value="admin">admin</option>
+            </select>
+            <div className="col-span-3">
+              <Button onClick={add} disabled={loading}>Ajouter</Button>
+            </div>
+          </div>
+          <div className="mt-4">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="text-left">
+                  <th className="p-2">ID</th>
+                  <th className="p-2">Username</th>
+                  <th className="p-2">Rôle</th>
+                  <th className="p-2">Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {list.map((r) => (
+                  <tr key={r.id} className="border-t">
+                    <td className="p-2">{r.id}</td>
+                    <td className="p-2">{r.username}</td>
+                    <td className="p-2">{r.role}</td>
+                    <td className="p-2 flex gap-2">
+                      <Button size="sm" variant="outline" onClick={()=>promote(r.id, r.role === 'admin' ? 'user' : 'admin')}>{r.role === 'admin' ? 'Rétrograder' : 'Promouvoir'}</Button>
+                      <Button size="sm" variant="destructive" onClick={()=>del(r.id)}>Supprimer</Button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </CardContent>
+    </Card>
   );
 }

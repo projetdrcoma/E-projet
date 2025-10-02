@@ -1,9 +1,15 @@
-import { Link, useLocation } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { BarChart3, FolderOpen, Plus, FileText, Settings } from 'lucide-react';
+import { useAuth } from '@/context/AuthContext';
 
 export function Navigation() {
   const location = useLocation();
+  const nav = useNavigate();
+  const { user, logout } = useAuth();
+
+  // Don't show the main navigation on the login page
+  if (location.pathname === '/login') return null;
 
   return (
     <nav className="bg-card border-b border-border px-6 py-4">
@@ -46,16 +52,18 @@ export function Navigation() {
                 Projets
               </Button>
             </Link>
-            <Link to="/settings">
-              <Button 
-                variant={location.pathname === '/settings' ? 'default' : 'ghost'}
-                size="sm"
-                className="flex items-center gap-2"
-              >
-                <Settings className="h-4 w-4" />
-                Configuration
-              </Button>
-            </Link>
+            {user?.role === 'admin' && (
+              <Link to="/settings">
+                <Button 
+                  variant={location.pathname === '/settings' ? 'default' : 'ghost'}
+                  size="sm"
+                  className="flex items-center gap-2"
+                >
+                  <Settings className="h-4 w-4" />
+                  Configuration
+                </Button>
+              </Link>
+            )}
             <Link to="/db">
               <Button 
                 variant={location.pathname === '/db' ? 'default' : 'ghost'}
@@ -70,12 +78,22 @@ export function Navigation() {
           </div>
         </div>
 
-        <Link to="/projects/new">
-          <Button className="flex items-center gap-2">
-            <Plus className="h-4 w-4" />
-            Nouveau Projet
-          </Button>
-        </Link>
+        <div className="flex items-center gap-2">
+          <Link to="/projects/new">
+            <Button className="flex items-center gap-2">
+              <Plus className="h-4 w-4" />
+              Nouveau Projet
+            </Button>
+          </Link>
+          {!user ? (
+            <Button variant="outline" onClick={() => nav('/login')}>Se connecter</Button>
+          ) : (
+            <div className="flex items-center gap-2">
+              <span className="text-sm text-muted-foreground">{user.username}</span>
+              <Button variant="outline" onClick={() => { logout(); nav('/login'); }}>Se déconnecter</Button>
+            </div>
+          )}
+        </div>
       </div>
     </nav>
   );
