@@ -144,6 +144,15 @@ export function TaskList({ project }: TaskListProps) {
   const [phaseFilter, setPhaseFilter] = useLocalStorage<'all' | TaskPhase>('tasklist:phaseFilter', 'all');
   const [searchParams, setSearchParams] = useSearchParams();
 
+  const resetFilters = () => {
+    setSearchText('');
+    setStatusFilter('all');
+    setOverdueOnly(false);
+    setAssigneeFilter('all');
+    setPhaseFilter('all');
+    setSearchParams({}, { replace: true });
+  };
+
   const applyStatus = (task: Task) => {
     const p = Number(task.progress || 0);
     if (statusFilter === 'all') return true;
@@ -258,6 +267,7 @@ export function TaskList({ project }: TaskListProps) {
               <input type="checkbox" checked={overdueOnly} onChange={(e) => setOverdueOnly(e.target.checked)} />
               En retard seulement
             </label>
+            <Button variant="outline" size="sm" onClick={resetFilters}>Réinitialiser</Button>
           </div>
         </div>
         <Dialog open={isTaskDialogOpen} onOpenChange={setIsTaskDialogOpen}>

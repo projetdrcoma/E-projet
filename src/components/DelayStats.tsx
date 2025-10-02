@@ -22,18 +22,25 @@ export default function DelayStats({ projectId }: { projectId: any }) {
             // attempt a joined select (works if foreign keys/relationships are configured)
             const { data: joined, error: joinErr } = await supabase
               .from('task_delays')
-              .select('id,task_id,reason_id,days_impact,note, task(id,project_id), reason(id,label)');
+              // Use actual table names for embeds based on FKs: tasks, delay_reasons
+              .select('id,task_id,reason_id,days_impact,note, tasks(id,project_id), delay_reasons(id,label)');
 
             let delays: any[] | null = null;
 
             if (!joinErr && joined) {
-              delays = (joined as any[]).filter((d) => (d.task && (d.task.project_id || d.task.project_id === 0) ? String(d.task.project_id) === String(projectId) : false));
+              delays = (joined as any[]).filter((d) => {
+                const t = (d as any).tasks;
+                return t && (t.project_id || t.project_id === 0) ? String(t.project_id) === String(projectId) : false;
+              }).map((d: any) => ({
+                ...d,
+                reason: d?.delay_reasons?.label,
+              }));
             } else {
               // if joined select failed, fetch minimal data and join client-side
               const [{ data: rawDelays, error: dErr }, { data: tasks, error: tErr }, { data: reasons, error: rErr }] = await Promise.all([
                 supabase.from('task_delays').select('*'),
                 supabase.from('tasks').select('id,project_id'),
-                supabase.from('reasons').select('id,label'),
+                supabase.from('delay_reasons').select('id,label'),
               ]);
 
               if (dErr || tErr) {

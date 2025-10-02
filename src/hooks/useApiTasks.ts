@@ -8,14 +8,17 @@ export function useApiTasks(projectId: number | string | null) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<any>(null);
 
-  useEffect(() => {
-    if (!projectId) return;
+  const fetchTasks = async (pid: number | string | null) => {
+    if (!pid) return;
     setLoading(true);
-    supabase.from('tasks').select('*').eq('project_id', projectId).then(({ data, error }) => {
-      if (error) setError(error);
-      else setTasks((data || []).map((d:any)=>camelizeKeys(d)));
-      setLoading(false);
-    });
+    const { data, error } = await supabase.from('tasks').select('*').eq('project_id', pid);
+    if (error) setError(error);
+    else setTasks((data || []).map((d: any) => camelizeKeys(d)));
+    setLoading(false);
+  };
+
+  useEffect(() => {
+    fetchTasks(projectId);
   }, [projectId]);
 
   const normalizeDates = (obj: any) => {
@@ -34,21 +37,40 @@ export function useApiTasks(projectId: number | string | null) {
 
   const snakePayload = (taskObj: any) => {
     const copy = { ...taskObj };
-    // convert known date fields
-    ['dueDate','actualStartDate','actualEndDate'].forEach(k => {
-      if (copy[k] && typeof copy[k] === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(copy[k])) copy[k] = new Date(copy[k]).toISOString();
-    });
-    return {
+    // Normalize progress
+    const progressNum = Number(copy.progress);
+
+    // Normalize date fields: accept 'YYYY-MM-DD' and ISO; drop empty strings
+    const toIsoOrNull = (v: any) => {
+      if (!v) return null;
+      if (typeof v === 'string') {
+        const s = v.trim();
+        if (!s) return null;
+        if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return new Date(s).toISOString();
+        // if already ISO-like, keep as is; else let backend validate
+        return s;
+      }
+      return v;
+    };
+
+    const dueISO = toIsoOrNull(copy.dueDate);
+    const startISO = toIsoOrNull(copy.actualStartDate);
+    const endISO = toIsoOrNull(copy.actualEndDate);
+
+    // Build payload only with defined (non-null) fields to avoid PostgREST 'columns' on missing cols
+    const payload: Record<string, any> = {
       name: copy.name,
       description: copy.description,
       phase: copy.phase,
-      progress: copy.progress,
-      due_date: copy.dueDate,
+      progress: isNaN(progressNum) ? 0 : progressNum,
       assignee: copy.assignee,
-      actual_start_date: copy.actualStartDate,
-      actual_end_date: copy.actualEndDate,
       project_id: copy.projectId,
     };
+    if (dueISO) payload.due_date = dueISO;
+    if (startISO) payload.actual_start_date = startISO;
+    if (endISO) payload.actual_end_date = endISO;
+
+    return payload;
   };
 
   const createTask = async (task: any) => {
@@ -58,7 +80,8 @@ export function useApiTasks(projectId: number | string | null) {
       setError(error);
       throw error;
     }
-    setTasks(prev => [...prev, camelizeKeys(data)]);
+    // Ensure fresh list from server (triggers UI refresh reliably)
+    await fetchTasks(projectId);
     if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('task:updated', { detail: data }));
     try { await persistMinActualStartDate(data.project_id ?? data.projectId ?? null); } catch (e) { console.warn('persist min after create failed', e); }
     return camelizeKeys(data);
@@ -70,7 +93,8 @@ export function useApiTasks(projectId: number | string | null) {
       const { data, error } = await supabase.from('tasks').update(bodyPayload).eq('id', id).select().single();
       if (error) throw error;
   const normalized = camelizeKeys(data) as any;
-  setTasks(prev => prev.map(t => (String((t as any).id) === String(id) ? { ...(t as any), ...normalized } : t)));
+  // Refetch to avoid any stale state or partial payload merges
+  await fetchTasks(projectId);
   if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('task:updated', { detail: normalized }));
     try { await persistMinActualStartDate(normalized.project_id ?? normalized.projectId ?? null); } catch (e) { console.warn('persist min after update failed', e); }
       return normalized;
@@ -86,7 +110,7 @@ export function useApiTasks(projectId: number | string | null) {
     }
     const deleted = Array.isArray(data) ? data[0] : data;
     const projectId = deleted?.project_id ?? deleted?.projectId ?? null;
-    setTasks(prev => prev.filter(t => String((t as any).id) !== String(id)));
+    await fetchTasks(projectId);
     if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('task:updated', { detail: { id, projectId } }));
     try { await persistMinActualStartDate(projectId); } catch (e) { console.warn('persist min after delete failed', e); }
   };
