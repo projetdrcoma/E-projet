@@ -55,10 +55,10 @@ function AppLayout() {
     <SidebarProvider>
       <AppSidebar />
       <SidebarInset>
-        <header className="flex h-16 shrink-0 items-center gap-2 border-b border-border px-4">
+        <header className="flex h-14 md:h-16 shrink-0 items-center gap-2 border-b border-border px-3 md:px-4">
           <SidebarTrigger />
           <div className="flex items-center gap-2 flex-1">
-            <span className="text-lg font-semibold">Phase Glide</span>
+            <span className="text-base md:text-lg font-semibold">Phase Glide</span>
           </div>
         </header>
         <div className="flex flex-1 flex-col">
