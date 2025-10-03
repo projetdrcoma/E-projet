@@ -79,11 +79,11 @@ export default function Projects() {
   };
 
   return (
-    <div className="p-6 max-w-7xl mx-auto space-y-6">
-      <div className="flex items-center justify-between">
-        <h1 className="text-3xl font-bold text-foreground">Projets</h1>
+    <div className="p-4 md:p-6 w-full space-y-4 md:space-y-6">
+      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+        <h1 className="text-2xl md:text-3xl font-bold text-foreground">Projets</h1>
         <Link to="/projects/new">
-          <Button>Nouveau Projet</Button>
+          <Button className="w-full sm:w-auto">Nouveau Projet</Button>
         </Link>
       </div>
 
@@ -92,13 +92,13 @@ export default function Projects() {
           <CardTitle>Liste des Projets</CardTitle>
         </CardHeader>
         <CardContent>
-          <div className="flex flex-col md:flex-row md:items-center md:gap-4 mb-4">
-            <div className="flex-1">
+          <div className="flex flex-col gap-3 mb-4">
+            <div className="w-full">
               <Input placeholder="Recherche par nom de projet" value={q} onChange={(e:any) => { setQ(e.target.value); setPage(1); }} />
             </div>
-            <div className="flex gap-2 mt-2 md:mt-0 items-center">
+            <div className="flex flex-col sm:flex-row gap-2 items-stretch sm:items-center">
               <Select value={filterManager || '__all__'} onValueChange={(v) => { setFilterManager(v === '__all__' ? '' : v); setPage(1); }}>
-                <SelectTrigger className="w-[160px]">
+                <SelectTrigger className="w-full sm:w-[160px]">
                   <SelectValue>{filterManager || 'Tous les chefs'}</SelectValue>
                 </SelectTrigger>
                 <SelectContent>
@@ -108,7 +108,7 @@ export default function Projects() {
               </Select>
 
               <Select value={filterDepartment || '__all__'} onValueChange={(v) => { setFilterDepartment(v === '__all__' ? '' : v); setPage(1); }}>
-                <SelectTrigger className="w-[200px]">
+                <SelectTrigger className="w-full sm:w-[200px]">
                   <SelectValue>{filterDepartment || 'Tous les départements'}</SelectValue>
                 </SelectTrigger>
                 <SelectContent>
@@ -118,7 +118,7 @@ export default function Projects() {
               </Select>
 
               <Select value={filterStatus || '__all__'} onValueChange={(v) => { setFilterStatus(v === '__all__' ? '' : v); setPage(1); }}>
-                <SelectTrigger className="w-[160px]">
+                <SelectTrigger className="w-full sm:w-[160px]">
                   <SelectValue>{filterStatus || 'Tous les statuts'}</SelectValue>
                 </SelectTrigger>
                 <SelectContent>
@@ -127,7 +127,7 @@ export default function Projects() {
                 </SelectContent>
               </Select>
 
-              <Button variant="ghost" onClick={() => { setQ(''); setFilterManager(''); setFilterDepartment(''); setFilterStatus(''); setPage(1); }}>Effacer</Button>
+              <Button variant="ghost" onClick={() => { setQ(''); setFilterManager(''); setFilterDepartment(''); setFilterStatus(''); setPage(1); }} className="w-full sm:w-auto">Effacer</Button>
             </div>
           </div>
 
@@ -140,17 +140,20 @@ export default function Projects() {
             </div>
           ) : (
             <>
+            <div className="overflow-x-auto -mx-4 sm:mx-0">
+              <div className="inline-block min-w-full align-middle">
+                <div className="overflow-hidden">
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Nom du Projet</TableHead>
-                  <TableHead>Département</TableHead>
-                  <TableHead>Chef de Projet</TableHead>
-                  <TableHead>Statut</TableHead>
-                  <TableHead>Avancement</TableHead>
-                  <TableHead>Délai Consommé</TableHead>
-                  <TableHead>Tâches en Retard</TableHead>
-                  <TableHead>Actions</TableHead>
+                  <TableHead className="min-w-[200px]">Nom du Projet</TableHead>
+                  <TableHead className="min-w-[150px]">Département</TableHead>
+                  <TableHead className="min-w-[150px]">Chef de Projet</TableHead>
+                  <TableHead className="min-w-[120px]">Statut</TableHead>
+                  <TableHead className="min-w-[140px]">Avancement</TableHead>
+                  <TableHead className="min-w-[140px]">Délai Consommé</TableHead>
+                  <TableHead className="min-w-[140px]">Tâches en Retard</TableHead>
+                  <TableHead className="min-w-[160px]">Actions</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -214,12 +217,15 @@ export default function Projects() {
                 })}
               </TableBody>
             </Table>
-            <div className="flex items-center justify-between mt-4">
+                </div>
+              </div>
+            </div>
+            <div className="flex flex-col sm:flex-row items-center justify-between mt-4 gap-3">
               <div className="text-sm text-muted-foreground">Affichage {Math.min((page-1)*pageSize+1, filteredProjects.length)} - {Math.min(page*pageSize, filteredProjects.length)} sur {filteredProjects.length}</div>
               <div className="flex gap-2">
-                <Button disabled={page <= 1} onClick={() => setPage(Math.max(1, page - 1))}>Préc</Button>
-                <span className="px-2 py-1">{page} / {Math.max(1, Math.ceil(filteredProjects.length / pageSize))}</span>
-                <Button disabled={page >= Math.ceil(filteredProjects.length / pageSize)} onClick={() => setPage(Math.min(Math.ceil(filteredProjects.length / pageSize), page + 1))}>Suiv</Button>
+                <Button disabled={page <= 1} onClick={() => setPage(Math.max(1, page - 1))} size="sm">Préc</Button>
+                <span className="px-2 py-1 text-sm">{page} / {Math.max(1, Math.ceil(filteredProjects.length / pageSize))}</span>
+                <Button disabled={page >= Math.ceil(filteredProjects.length / pageSize)} onClick={() => setPage(Math.min(Math.ceil(filteredProjects.length / pageSize), page + 1))} size="sm">Suiv</Button>
               </div>
             </div>
             </>

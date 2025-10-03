@@ -88,13 +88,13 @@ export default function Dashboard() {
   // No project list on dashboard — dashboards shows only stats and charts.
 
   return (
-    <div className="p-6 max-w-7xl mx-auto space-y-6">
+    <div className="p-4 md:p-6 w-full space-y-4 md:space-y-6">
       <div className="flex items-center justify-between">
-        <h1 className="text-3xl font-bold text-foreground">Tableau de Bord Global</h1>
+        <h1 className="text-2xl md:text-3xl font-bold text-foreground">Tableau de Bord Global</h1>
       </div>
 
       {/* Statistiques générales */}
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-4 gap-3 md:gap-4">
         <Card>
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
             <CardTitle className="text-sm font-medium">Total Projets</CardTitle>
@@ -137,7 +137,7 @@ export default function Dashboard() {
       </div>
 
   {/* Graphiques: projets par manager / département / statut / jalon */}
-  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+  <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 md:gap-4">
         <Card>
           <CardHeader>
             <CardTitle>Projets par Chef de Projet</CardTitle>
@@ -145,7 +145,7 @@ export default function Dashboard() {
           <CardContent>
             <Dialog>
               <DialogTrigger asChild>
-                <div style={{ width: '100%', height: 260, cursor: 'zoom-in' }} className="focus:outline-none" tabIndex={0}>
+                <div style={{ width: '100%', height: 240, cursor: 'zoom-in' }} className="focus:outline-none md:h-[260px]" tabIndex={0}>
                   <ResponsiveContainer>
                     <BarChart data={managerData} margin={{ top: 24, right: 16, left: 10, bottom: 70 }}>
                       <CartesianGrid strokeDasharray="3 3" />
@@ -190,7 +190,7 @@ export default function Dashboard() {
           <CardContent>
             <Dialog>
               <DialogTrigger asChild>
-                <div style={{ width: '100%', height: 260, cursor: 'zoom-in' }} className="focus:outline-none" tabIndex={0}>
+                <div style={{ width: '100%', height: 240, cursor: 'zoom-in' }} className="focus:outline-none md:h-[260px]" tabIndex={0}>
                   <ResponsiveContainer>
                     <BarChart data={departmentData} margin={{ top: 24, right: 16, left: 10, bottom: 70 }}>
                       <CartesianGrid strokeDasharray="3 3" />
@@ -235,7 +235,7 @@ export default function Dashboard() {
           <CardContent>
             <Dialog>
               <DialogTrigger asChild>
-                <div style={{ width: '100%', height: 260, cursor: 'zoom-in' }} className="flex items-center justify-center focus:outline-none" tabIndex={0}>
+                <div style={{ width: '100%', height: 240, cursor: 'zoom-in' }} className="flex items-center justify-center focus:outline-none md:h-[260px]" tabIndex={0}>
                   <ResponsiveContainer>
                     <PieChart>
                       <Pie data={statusData} dataKey="count" nameKey="name" cx="50%" cy="45%" outerRadius={80} label>
@@ -275,10 +275,10 @@ export default function Dashboard() {
           <CardTitle>Projets par Jalons</CardTitle>
         </CardHeader>
         <CardContent>
-          <div style={{ width: '100%', height: 260 }}>
+          <div style={{ width: '100%', height: 240 }} className="md:h-[260px]">
             <Dialog>
               <DialogTrigger asChild>
-                <div style={{ width: '100%', height: 260, cursor: 'zoom-in' }} tabIndex={0} className="focus:outline-none">
+                <div style={{ width: '100%', height: '100%', cursor: 'zoom-in' }} tabIndex={0} className="focus:outline-none">
                   <ResponsiveContainer>
                     <BarChart data={topNWithOthers(aggregateCounts(projects, 'milestone'), 10)} margin={{ top: 24, right: 16, left: 10, bottom: 70 }}>
                       <CartesianGrid strokeDasharray="3 3" />

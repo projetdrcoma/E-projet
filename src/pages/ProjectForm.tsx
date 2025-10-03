@@ -199,13 +199,13 @@ export default function ProjectForm() {
   };
 
   return (
-    <div className="p-6 max-w-4xl mx-auto">
-      <div className="flex items-center gap-4 mb-6">
-        <Button variant="ghost" onClick={() => navigate('/')}> 
+    <div className="p-4 md:p-6 w-full max-w-4xl mx-auto">
+      <div className="flex items-center gap-4 mb-4 md:mb-6">
+        <Button variant="ghost" onClick={() => navigate('/')} size="sm"> 
           <ArrowLeft className="h-4 w-4 mr-2" />
           Retour
         </Button>
-        <h1 className="text-3xl font-bold">
+        <h1 className="text-2xl md:text-3xl font-bold">
           {isEditing ? 'Modifier le Projet' : 'Nouveau Projet'}
         </h1>
       </div>
