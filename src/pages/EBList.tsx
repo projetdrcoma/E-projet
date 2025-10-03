@@ -36,7 +36,7 @@ export default function EBList() {
   }, [items, q, status, type]);
 
   return (
-    <div className="max-w-7xl mx-auto p-6 space-y-4">
+    <div className="w-full p-4 md:p-6 space-y-4">
       <div className="flex items-center justify-between">
         <h1 className="text-2xl font-semibold">Expressions de Besoin</h1>
         <Link to="/eb/new"><Button>Nouveau EB</Button></Link>

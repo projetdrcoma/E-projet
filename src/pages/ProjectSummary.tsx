@@ -198,19 +198,19 @@ export default function ProjectSummary() {
   });
 
   return (
-    <div id="project-summary-root" className="space-y-4 p-4">
-      <div className="flex items-center justify-between">
-        <h2 className="text-xl font-bold">Résumé: {summary.project?.name}</h2>
-        <div className="flex items-center gap-2">
-          <Button onClick={fetchSummary}>Rafraîchir</Button>
-          <Button onClick={exportPdfClient}>Export PDF (Client)</Button>
-          <Button onClick={exportPdfServer}>Export PDF (Serveur)</Button>
-          <Button variant="ghost" onClick={() => navigate(-1)}>Retour</Button>
+    <div id="project-summary-root" className="space-y-4 p-4 md:p-6 w-full">
+      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+        <h2 className="text-xl md:text-2xl font-bold">Résumé: {summary.project?.name}</h2>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button onClick={fetchSummary} size="sm">Rafraîchir</Button>
+          <Button onClick={exportPdfClient} size="sm">Export PDF (Client)</Button>
+          <Button onClick={exportPdfServer} size="sm">Export PDF (Serveur)</Button>
+          <Button variant="ghost" onClick={() => navigate(-1)} size="sm">Retour</Button>
         </div>
       </div>
 
       {/* KPI cards row */}
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-3 md:gap-4">
         <div className="p-4 border rounded bg-white">
           <h4 className="text-sm text-muted-foreground">Avancement</h4>
           <div className="text-2xl font-bold">{overallProgress}%</div>

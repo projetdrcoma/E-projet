@@ -34,7 +34,7 @@ export default function Settings() {
   };
 
   return (
-    <div className="p-6 max-w-4xl mx-auto">
+    <div className="w-full max-w-4xl mx-auto p-4 md:p-6">
       <h1 className="text-2xl font-bold mb-4">Configuration — Calcul du Taux d'avancement</h1>
       <Card>
         <CardHeader>

@@ -52,9 +52,9 @@ export default function ProjectDetail() {
 
   if (!project) {
     return (
-      <div className="p-6 max-w-7xl mx-auto">
+      <div className="p-4 md:p-6 w-full">
         <div className="text-center py-12">
-          <h2 className="text-2xl font-bold mb-4">Projet non trouvé</h2>
+          <h2 className="text-xl md:text-2xl font-bold mb-4">Projet non trouvé</h2>
           <Link to="/">
             <Button>Retour au tableau de bord</Button>
           </Link>
@@ -83,21 +83,21 @@ export default function ProjectDetail() {
   };
 
   return (
-    <div className="p-6 max-w-7xl mx-auto space-y-6">
+    <div className="p-4 md:p-6 w-full space-y-4 md:space-y-6">
       {/* En-tête */}
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-4">
-          <Button variant="ghost" onClick={() => navigate('/')}>
+      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+        <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4 w-full sm:w-auto">
+          <Button variant="ghost" onClick={() => navigate('/')} size="sm">
             <ArrowLeft className="h-4 w-4 mr-2" />
             Retour
           </Button>
-          <div>
-            <h1 className="text-3xl font-bold">{project.name}</h1>
-            <p className="text-muted-foreground">{project.description}</p>
+          <div className="flex-1">
+            <h1 className="text-2xl md:text-3xl font-bold">{project.name}</h1>
+            <p className="text-sm text-muted-foreground">{project.description}</p>
           </div>
         </div>
         
-        <div className="flex gap-2">
+        <div className="flex gap-2 w-full sm:w-auto">
           <Link to={`/projects/${project.id}/edit`}>
             <Button variant="outline">
               <Edit className="h-4 w-4 mr-2" />
@@ -115,7 +115,7 @@ export default function ProjectDetail() {
       </div>
 
       {/* Informations générales */}
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-3 md:gap-4">
         <Card>
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
             <CardTitle className="text-sm font-medium">Avancement</CardTitle>
