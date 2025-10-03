@@ -13,11 +13,13 @@ import DbImport from "./pages/DbImport";
 import Settings from "./pages/Settings";
 import ProjectSummary from "./pages/ProjectSummary";
 import ProjectDetail from "./pages/ProjectDetail";
-import { Navigation } from "./components/Navigation";
+import { AppSidebar } from "./components/AppSidebar";
+import { SidebarProvider, SidebarInset, SidebarTrigger } from "@/components/ui/sidebar";
 import NotFound from "./pages/NotFound";
 import { AuthProvider } from './context/AuthContext';
 import Login from './pages/Login.tsx';
 import { useAuth } from './context/AuthContext';
+import { useLocation } from 'react-router-dom';
 
 const queryClient = new QueryClient();
 
@@ -37,6 +39,49 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
   return <>{children}</>;
 }
 
+function AppLayout() {
+  const location = useLocation();
+  
+  // Don't show sidebar on login page
+  if (location.pathname === '/login') {
+    return (
+      <Routes>
+        <Route path="/login" element={<Login />} />
+      </Routes>
+    );
+  }
+
+  return (
+    <SidebarProvider>
+      <AppSidebar />
+      <SidebarInset>
+        <header className="flex h-16 shrink-0 items-center gap-2 border-b border-border px-4">
+          <SidebarTrigger />
+          <div className="flex items-center gap-2 flex-1">
+            <span className="text-lg font-semibold">Phase Glide</span>
+          </div>
+        </header>
+        <div className="flex flex-1 flex-col">
+          <Routes>
+            <Route path="/" element={<ProtectedRoute><Dashboard /></ProtectedRoute>} />
+            <Route path="/projects" element={<ProtectedRoute><Projects /></ProtectedRoute>} />
+            <Route path="/projects/new" element={<ProtectedRoute><ProjectForm /></ProtectedRoute>} />
+            <Route path="/projects/:id" element={<ProtectedRoute><ProjectDetail /></ProtectedRoute>} />
+            <Route path="/projects/:id/summary" element={<ProtectedRoute><ProjectSummary /></ProtectedRoute>} />
+            <Route path="/projects/:id/edit" element={<ProtectedRoute><ProjectForm /></ProtectedRoute>} />
+            <Route path="/eb" element={<ProtectedRoute><EBList /></ProtectedRoute>} />
+            <Route path="/eb/new" element={<ProtectedRoute><EBForm /></ProtectedRoute>} />
+            <Route path="/eb/:id" element={<ProtectedRoute><EBDetail /></ProtectedRoute>} />
+            <Route path="/settings" element={<ProtectedRoute><AdminRoute><Settings /></AdminRoute></ProtectedRoute>} />
+            <Route path="/db" element={<ProtectedRoute><DbImport /></ProtectedRoute>} />
+            <Route path="*" element={<NotFound />} />
+          </Routes>
+        </div>
+      </SidebarInset>
+    </SidebarProvider>
+  );
+}
+
 const App = () => (
   <QueryClientProvider client={queryClient}>
     <TooltipProvider>
@@ -45,29 +90,7 @@ const App = () => (
       <BrowserRouter>
         <AuthProvider>
           <div className="min-h-screen bg-background">
-            <Navigation />
-            <Routes>
-              {/* Public route */}
-              <Route path="/login" element={<Login />} />
-
-              {/* Redirect root to login if not authenticated */}
-              <Route path="/" element={<ProtectedRoute><Dashboard /></ProtectedRoute>} />
-
-              {/* Protected routes */}
-              <Route path="/projects" element={<ProtectedRoute><Projects /></ProtectedRoute>} />
-              <Route path="/projects/new" element={<ProtectedRoute><ProjectForm /></ProtectedRoute>} />
-              <Route path="/projects/:id" element={<ProtectedRoute><ProjectDetail /></ProtectedRoute>} />
-              <Route path="/projects/:id/summary" element={<ProtectedRoute><ProjectSummary /></ProtectedRoute>} />
-              <Route path="/projects/:id/edit" element={<ProtectedRoute><ProjectForm /></ProtectedRoute>} />
-              <Route path="/eb" element={<ProtectedRoute><EBList /></ProtectedRoute>} />
-              <Route path="/eb/new" element={<ProtectedRoute><EBForm /></ProtectedRoute>} />
-              <Route path="/eb/:id" element={<ProtectedRoute><EBDetail /></ProtectedRoute>} />
-              <Route path="/settings" element={<ProtectedRoute><AdminRoute><Settings /></AdminRoute></ProtectedRoute>} />
-              <Route path="/db" element={<ProtectedRoute><DbImport /></ProtectedRoute>} />
-
-              {/* 404 */}
-              <Route path="*" element={<NotFound />} />
-            </Routes>
+            <AppLayout />
           </div>
         </AuthProvider>
       </BrowserRouter>
