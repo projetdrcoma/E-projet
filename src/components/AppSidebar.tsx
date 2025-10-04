@@ -1,5 +1,5 @@
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { BarChart3, FolderOpen, Plus, FileText, Settings, LogOut, User } from 'lucide-react';
+import { BarChart3, FolderOpen, Plus, FileText, Settings, LogOut, User, Database } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import {
   Sidebar,
@@ -38,7 +38,7 @@ export function AppSidebar() {
     },
     {
       title: 'Base de Données',
-      icon: BarChart3,
+      icon: Database,
       path: '/db',
     },
   ];
@@ -55,11 +55,11 @@ export function AppSidebar() {
     <Sidebar collapsible="icon">
       <SidebarHeader className="border-b border-sidebar-border p-4">
         <div className="flex items-center gap-2">
-          <div className="flex aspect-square size-8 items-center justify-center rounded-lg bg-sidebar-primary text-sidebar-primary-foreground">
-            <FolderOpen className="size-4" />
+          <div className="flex aspect-square h-9 w-9 items-center justify-center rounded-lg bg-sidebar-primary/90 p-1">
+            <img src="/favicon.ico" alt="E-Projet" className="h-full w-full rounded-md object-contain" />
           </div>
           <div className="grid flex-1 text-left text-sm leading-tight">
-            <span className="truncate font-semibold">Phase Glide</span>
+            <span className="truncate font-semibold">E-Projet</span>
             <span className="truncate text-xs">Gestion de Projets</span>
           </div>
         </div>
@@ -108,36 +108,36 @@ export function AppSidebar() {
         </SidebarGroup>
       </SidebarContent>
       <SidebarFooter className="border-t border-sidebar-border p-4">
-        {user ? (
-          <div className="flex flex-col gap-2">
-            <div className="flex items-center gap-2 px-2 py-1.5">
-              <User className="h-4 w-4" />
-              <span className="text-sm truncate">{user.username}</span>
+          {user ? (
+            <div className="flex flex-col gap-2">
+              <div className="flex items-center gap-2 px-2 py-1.5 group-data-[collapsible=icon]:justify-center">
+                <User className="h-4 w-4" />
+                <span className="text-sm truncate group-data-[collapsible=icon]:hidden">{user.username}</span>
+              </div>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="w-full justify-start gap-2 text-sidebar-foreground hover:bg-sidebar-accent group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:gap-0 group-data-[collapsible=icon]:w-9 group-data-[collapsible=icon]:px-0 group-data-[collapsible=icon]:[&>span]:hidden"
+                onClick={() => {
+                  logout();
+                  navigate('/login');
+                }}
+              >
+                <LogOut className="h-4 w-4" />
+                <span>Se déconnecter</span>
+              </Button>
             </div>
+          ) : (
             <Button
               variant="ghost"
               size="sm"
-              className="w-full justify-start gap-2 text-sidebar-foreground hover:bg-sidebar-accent"
-              onClick={() => {
-                logout();
-                navigate('/login');
-              }}
+              className="w-full justify-start gap-2 text-sidebar-foreground hover:bg-sidebar-accent group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:gap-0 group-data-[collapsible=icon]:w-9 group-data-[collapsible=icon]:px-0 group-data-[collapsible=icon]:[&>span]:hidden"
+              onClick={() => navigate('/login')}
             >
-              <LogOut className="h-4 w-4" />
-              <span>Se déconnecter</span>
+              <User className="h-4 w-4" />
+              <span>Se connecter</span>
             </Button>
-          </div>
-        ) : (
-          <Button
-            variant="ghost"
-            size="sm"
-            className="w-full justify-start gap-2 text-sidebar-foreground hover:bg-sidebar-accent"
-            onClick={() => navigate('/login')}
-          >
-            <User className="h-4 w-4" />
-            <span>Se connecter</span>
-          </Button>
-        )}
+          )}
       </SidebarFooter>
     </Sidebar>
   );

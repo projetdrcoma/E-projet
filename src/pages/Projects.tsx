@@ -140,20 +140,18 @@ export default function Projects() {
             </div>
           ) : (
             <>
-            <div className="overflow-x-auto -mx-4 sm:mx-0">
-              <div className="inline-block min-w-full align-middle">
-                <div className="overflow-hidden">
-            <Table>
+            <div className="overflow-x-auto">
+            <Table className="w-full max-w-full min-w-0">
               <TableHeader>
                 <TableRow>
-                  <TableHead className="min-w-[200px]">Nom du Projet</TableHead>
-                  <TableHead className="min-w-[150px]">Département</TableHead>
-                  <TableHead className="min-w-[150px]">Chef de Projet</TableHead>
-                  <TableHead className="min-w-[120px]">Statut</TableHead>
-                  <TableHead className="min-w-[140px]">Avancement</TableHead>
-                  <TableHead className="min-w-[140px]">Délai Consommé</TableHead>
-                  <TableHead className="min-w-[140px]">Tâches en Retard</TableHead>
-                  <TableHead className="min-w-[160px]">Actions</TableHead>
+                  <TableHead className="whitespace-normal align-top">Nom du Projet</TableHead>
+                  <TableHead className="whitespace-normal">Département</TableHead>
+                  <TableHead className="whitespace-normal">Chef de Projet</TableHead>
+                  <TableHead className="whitespace-normal">Statut</TableHead>
+                  <TableHead className="whitespace-normal">Avancement</TableHead>
+                  <TableHead className="whitespace-normal">Délai Consommé</TableHead>
+                  <TableHead className="whitespace-normal">Tâches en Retard</TableHead>
+                  <TableHead className="whitespace-normal text-right">Actions</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -169,13 +167,15 @@ export default function Projects() {
 
                   return (
                     <TableRow key={project.id}>
-                      <TableCell className="font-medium">{project.name}</TableCell>
-                      <TableCell>
-                        <Badge className={getDepartmentColor(project.department)}>
-                          {project.department}
+                      <TableCell className="font-medium break-words md:max-w-[260px] max-w-[220px] min-w-0">{project.name}</TableCell>
+                      <TableCell className="max-w-[120px] min-w-0">
+                        <Badge className={`${getDepartmentColor(project.department)} text-xs px-2 py-1 truncate inline-block max-w-full overflow-hidden`}>
+                          <span className="truncate block">{project.department}</span>
                         </Badge>
                       </TableCell>
-                      <TableCell>{project.projectManager}</TableCell>
+                      <TableCell className="max-w-[120px] min-w-0">
+                        <span title={project.projectManager} className="truncate block text-sm">{project.projectManager}</span>
+                      </TableCell>
                       <TableCell>
                         <Badge className={getStatusColor(project.status)}>
                           {project.status}
@@ -183,13 +183,13 @@ export default function Projects() {
                       </TableCell>
                       <TableCell>
                         <div className="flex items-center gap-2">
-                          <Progress value={progress} className="w-16" />
+                          <Progress value={progress} className="w-16 md:w-20" />
                           <span className="text-sm text-muted-foreground">{progress}%</span>
                         </div>
                       </TableCell>
                       <TableCell>
                         <div className="flex items-center gap-2">
-                          <Progress value={timeConsumed} className={`w-16 ${timeConsumed > progress ? 'text-red-500' : ''}`} />
+                          <Progress value={timeConsumed} className={`w-16 md:w-20 ${timeConsumed > progress ? 'text-red-500' : ''}`} />
                           <span className="text-sm text-muted-foreground">{timeConsumed}%</span>
                         </div>
                       </TableCell>
@@ -200,15 +200,18 @@ export default function Projects() {
                           <span className="text-muted-foreground">0</span>
                         )}
                       </TableCell>
-                      <TableCell>
-                        <div className="flex gap-2">
+                      <TableCell className="text-right">
+                        <div className="flex items-center justify-end gap-2 min-w-0">
                           <Link to={`/projects/${project.id}`}>
-                            <Button variant="ghost" size="sm">
+                            <Button variant="ghost" size="icon" aria-label={`Voir ${project.name}`}>
                               <Eye className="h-4 w-4" />
                             </Button>
                           </Link>
-                          <Button variant="destructive" size="sm" onClick={() => handleDeleteProject(project.id)}>
-                            Supprimer
+                          <Button variant="destructive" size="icon" aria-label={`Supprimer ${project.name}`} onClick={() => handleDeleteProject(project.id)}>
+                            {/* trash icon */}
+                            <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M3 6h18M8 6v12a2 2 0 0 0 2 2h4a2 2 0 0 0 2-2V6M10 6V4a2 2 0 0 1 2-2h0a2 2 0 0 1 2 2v2" />
+                            </svg>
                           </Button>
                         </div>
                       </TableCell>
@@ -217,8 +220,6 @@ export default function Projects() {
                 })}
               </TableBody>
             </Table>
-                </div>
-              </div>
             </div>
             <div className="flex flex-col sm:flex-row items-center justify-between mt-4 gap-3">
               <div className="text-sm text-muted-foreground">Affichage {Math.min((page-1)*pageSize+1, filteredProjects.length)} - {Math.min(page*pageSize, filteredProjects.length)} sur {filteredProjects.length}</div>

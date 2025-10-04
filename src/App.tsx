@@ -19,6 +19,7 @@ import NotFound from "./pages/NotFound";
 import { AuthProvider } from './context/AuthContext';
 import Login from './pages/Login.tsx';
 import { useAuth } from './context/AuthContext';
+import { User as UserIcon } from 'lucide-react';
 import { useLocation } from 'react-router-dom';
 
 const queryClient = new QueryClient();
@@ -50,15 +51,20 @@ function AppLayout() {
       </Routes>
     );
   }
+  const { user } = useAuth();
 
   return (
     <SidebarProvider>
       <AppSidebar />
       <SidebarInset>
-        <header className="flex h-14 md:h-16 shrink-0 items-center gap-2 border-b border-border px-3 md:px-4">
+        <header className="sticky top-0 z-20 flex h-14 md:h-16 shrink-0 items-center gap-2 border-b border-border bg-background px-3 md:px-4">
           <SidebarTrigger />
           <div className="flex items-center gap-2 flex-1">
-            <span className="text-base md:text-lg font-semibold">Phase Glide</span>
+            <span className="text-base md:text-lg font-semibold">E-Projet</span>
+          </div>
+          <div className="hidden sm:flex items-center gap-2 text-sm text-muted-foreground">
+            <UserIcon className="h-4 w-4" />
+            <span className="truncate max-w-[160px]">{user?.username || ''}</span>
           </div>
         </header>
         <div className="flex flex-1 flex-col">

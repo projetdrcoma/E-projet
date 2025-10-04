@@ -1,6 +1,6 @@
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
-import { BarChart3, FolderOpen, Plus, FileText, Settings } from 'lucide-react';
+import { BarChart3, FolderOpen, Plus, FileText, Settings, Database } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 
 export function Navigation() {
@@ -70,7 +70,7 @@ export function Navigation() {
                 size="sm"
                 className="flex items-center gap-2"
               >
-                <BarChart3 className="h-4 w-4" />
+                <Database className="h-4 w-4" />
                 Base de Données
               </Button>
             </Link>

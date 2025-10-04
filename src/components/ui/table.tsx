@@ -4,8 +4,9 @@ import { cn } from "@/lib/utils";
 
 const Table = React.forwardRef<HTMLTableElement, React.HTMLAttributes<HTMLTableElement>>(
   ({ className, ...props }, ref) => (
-    <div className="relative w-full overflow-auto">
-      <table ref={ref} className={cn("w-full caption-bottom text-sm", className)} {...props} />
+    // limit to horizontal auto overflow only and allow container to shrink
+    <div className="relative w-full overflow-x-auto min-w-0">
+      <table ref={ref} className={cn("w-full caption-bottom text-sm min-w-0", className)} {...props} />
     </div>
   ),
 );
