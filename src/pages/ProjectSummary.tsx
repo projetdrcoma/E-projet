@@ -21,6 +21,7 @@ export default function ProjectSummary() {
   const [upTo, setUpTo] = useState<string>('');
   const [loading, setLoading] = useState(false);
   // selectedSlippageId removed - summary page is read-only for slippages
+  const [weights] = useLocalStorage('pg:phaseWeights', undefined as any);
 
   useEffect(() => {
     if (!id) return;
@@ -108,7 +109,6 @@ export default function ProjectSummary() {
   // Additional KPI computations: average planned/actual durations, project health, slippage stats
   const project = summary.project;
   const projectTasks = project?.tasks || [];
-  const [weights] = useLocalStorage('pg:phaseWeights', undefined as any);
 
   // average planned and actual task durations (days)
   let avgPlannedTaskDays: number | null = null;

@@ -42,6 +42,8 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
 
 function AppLayout() {
   const location = useLocation();
+  // ensure the browser tab title is correct at runtime
+  if (typeof document !== 'undefined') document.title = 'E-projet';
   
   // Don't show sidebar on login page
   if (location.pathname === '/login') {
