@@ -15,7 +15,7 @@ import { ProgressList } from '../components/ProgressList';
 import { SlippageList } from '../components/SlippageList';
 import DelayStats from '../components/DelayStats';
 
-import { computeProjectProgressWeighted, computeTimeConsumed, getOverdueTasks } from '@/lib/projectUtils';
+import { computeProjectProgressWeighted, computeTimeConsumed } from '@/lib/projectUtils';
 import useLocalStorage from '@/hooks/useLocalStorage';
 
 export default function ProjectDetail() {
@@ -113,116 +113,118 @@ export default function ProjectDetail() {
           </Link>
         </div>
       </div>
-
-      {/* Informations générales */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3 md:gap-4">
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Avancement</CardTitle>
-            <TrendingUp className="h-4 w-4 text-muted-foreground" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold mb-2">{progress}%</div>
-            <Progress value={progress} className="w-full" />
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Délai Consommé</CardTitle>
-            <Calendar className="h-4 w-4 text-muted-foreground" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold mb-2">{timeConsumed}%</div>
-            <Progress 
-              value={timeConsumed} 
-              className={`w-full ${timeConsumed > progress ? 'text-red-500' : ''}`} 
-            />
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Tâches en Retard</CardTitle>
-            <AlertTriangle className="h-4 w-4 text-red-500" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold text-red-600">{overdueTasks}</div>
-            <p className="text-xs text-muted-foreground">sur {(project.tasks || []).length} tâches</p>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Chef de Projet</CardTitle>
-            <Users className="h-4 w-4 text-muted-foreground" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-lg font-medium">{project.projectManager}</div>
-            <Badge className={getStatusColor(project.status)}>
-              {project.status}
-            </Badge>
-          </CardContent>
-        </Card>
-      </div>
-
-      {/* Graphique d'avancement */}
-      <Card>
-        <CardHeader>
-          <CardTitle>Graphique d'Avancement</CardTitle>
-        </CardHeader>
-        <CardContent>
-          {/* Slippage selector: choose which glissement to plot (defaults to latest) */}
-          {project && project.slippages && project.slippages.length > 0 && (
-            <div className="mb-4">
-              <label className="text-sm mr-2">Glissement à afficher :</label>
-              <select value={selectedSlippageId ?? ''} onChange={(e) => setSelectedSlippageId(e.target.value ? Number(e.target.value) : null)} className="border px-2 py-1 rounded">
-                <option value="">Dernier (par défaut)</option>
-                {project.slippages.map((s:any) => (
-                  <option key={s.id} value={s.id}>{`${new Date(s.dateRecorded || s.date_recorded).toLocaleDateString('fr-FR')} → ${new Date(s.newEndDate || s.new_end || s.newEnd).toLocaleDateString('fr-FR')} (${s.days}j)`}</option>
-                ))}
-              </select>
-            </div>
-          )}
-          <ProjectChart project={project} />
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader>
-          <CardTitle>Avancement Réel (points)</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <ProgressList projectId={id} onChange={fetchDetails} />
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader>
-          <CardTitle>Glissements</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <SlippageList projectId={id} project={project} onChange={fetchDetails} />
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader>
-          <CardTitle>Analyse des motifs de retard</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <DelayStats projectId={id} />
-        </CardContent>
-      </Card>
-
-      {/* Onglets pour les détails */}
-      <Tabs defaultValue="tasks" className="w-full">
-          <TabsList className="grid w-full grid-cols-4">
+      {/* Onglets pour les détails avec une Synthèse en premier */}
+      <Tabs defaultValue="synthese" className="w-full">
+          <TabsList className="grid w-full grid-cols-5">
+          <TabsTrigger value="synthese">Synthèse</TabsTrigger>
           <TabsTrigger value="tasks">Tâches ({(project.tasks || []).length})</TabsTrigger>
           <TabsTrigger value="risks">Risques ({(project.risks || []).length})</TabsTrigger>
           <TabsTrigger value="evolutions">EB rattaché</TabsTrigger>
           <TabsTrigger value="info">Informations</TabsTrigger>
         </TabsList>
+
+        <TabsContent value="synthese" className="space-y-4 md:space-y-6">
+          {/* Informations générales */}
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-3 md:gap-4">
+            <Card>
+              <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+                <CardTitle className="text-sm font-medium">Avancement</CardTitle>
+                <TrendingUp className="h-4 w-4 text-muted-foreground" />
+              </CardHeader>
+              <CardContent>
+                <div className="text-2xl font-bold mb-2">{progress}%</div>
+                <Progress value={progress} className="w-full" />
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+                <CardTitle className="text-sm font-medium">Délai Consommé</CardTitle>
+                <Calendar className="h-4 w-4 text-muted-foreground" />
+              </CardHeader>
+              <CardContent>
+                <div className="text-2xl font-bold mb-2">{timeConsumed}%</div>
+                <Progress 
+                  value={timeConsumed} 
+                  className={`w-full ${timeConsumed > progress ? 'text-red-500' : ''}`} 
+                />
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+                <CardTitle className="text-sm font-medium">Tâches en Retard</CardTitle>
+                <AlertTriangle className="h-4 w-4 text-red-500" />
+              </CardHeader>
+              <CardContent>
+                <div className="text-2xl font-bold text-red-600">{overdueTasks}</div>
+                <p className="text-xs text-muted-foreground">sur {(project.tasks || []).length} tâches</p>
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+                <CardTitle className="text-sm font-medium">Chef de Projet</CardTitle>
+                <Users className="h-4 w-4 text-muted-foreground" />
+              </CardHeader>
+              <CardContent>
+                <div className="text-lg font-medium">{project.projectManager}</div>
+                <Badge className={getStatusColor(project.status)}>
+                  {project.status}
+                </Badge>
+              </CardContent>
+            </Card>
+          </div>
+
+          {/* Graphique d'avancement */}
+          <Card>
+            <CardHeader>
+              <CardTitle>Graphique d'Avancement</CardTitle>
+            </CardHeader>
+            <CardContent>
+              {/* Slippage selector: choose which glissement to plot (defaults to latest) */}
+              {project && project.slippages && project.slippages.length > 0 && (
+                <div className="mb-4">
+                  <label className="text-sm mr-2">Glissement à afficher :</label>
+                  <select value={selectedSlippageId ?? ''} onChange={(e) => setSelectedSlippageId(e.target.value ? Number(e.target.value) : null)} className="border px-2 py-1 rounded">
+                    <option value="">Dernier (par défaut)</option>
+                    {project.slippages.map((s:any) => (
+                      <option key={s.id} value={s.id}>{`${new Date(s.dateRecorded || s.date_recorded).toLocaleDateString('fr-FR')} → ${new Date(s.newEndDate || s.new_end || s.newEnd).toLocaleDateString('fr-FR')} (${s.days}j)`}</option>
+                    ))}
+                  </select>
+                </div>
+              )}
+              <ProjectChart project={project} />
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle>Avancement Réel (points)</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <ProgressList projectId={id} onChange={fetchDetails} />
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle>Glissements</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <SlippageList projectId={id} project={project} onChange={fetchDetails} />
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle>Analyse des motifs de retard</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <DelayStats projectId={id} />
+            </CardContent>
+          </Card>
+        </TabsContent>
 
         <TabsContent value="tasks">
           <TaskList project={project} />
