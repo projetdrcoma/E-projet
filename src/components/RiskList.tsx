@@ -1,10 +1,10 @@
 import { useState } from 'react';
-import { useProjects } from '../hooks/useProjects';
+import supabase from '../lib/supabase';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Plus, Edit, Trash2, AlertTriangle } from 'lucide-react';
-import { Project, Risk } from '../types/project';
+import { Project, Risk, RiskLevel3, RiskStatus, RiskCriticality } from '../types/project';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -17,36 +17,48 @@ interface RiskListProps {
 }
 
 export function RiskList({ project }: RiskListProps) {
-  const { updateProject } = useProjects();
   const { toast } = useToast();
   const [isRiskDialogOpen, setIsRiskDialogOpen] = useState(false);
   const [editingRisk, setEditingRisk] = useState<Risk | null>(null);
   const [riskForm, setRiskForm] = useState<{
+    title: string;
     description: string;
-    severity: 'Low' | 'Medium' | 'High';
-    probability: 'Low' | 'Medium' | 'High';
-    mitigation: string;
-    status: 'Open' | 'Closed';
+    status: RiskStatus;
+    impactClient: RiskLevel3;
+    impactEntreprise: RiskLevel3;
+    impactOperations: RiskLevel3;
+    probability: RiskLevel3;
+    mitigation?: string;
+    dateIdentified?: string;
+    dateClosed?: string;
   }>({
+    title: '',
     description: '',
-    severity: 'Medium',
-    probability: 'Medium',
+    status: 'Ouvert',
+    impactClient: 'modéré',
+    impactEntreprise: 'modéré',
+    impactOperations: 'modéré',
+    probability: 'modéré',
     mitigation: '',
-    status: 'Open',
+    dateIdentified: '',
+    dateClosed: '',
   });
-
-  const severityLevels = ['Low', 'Medium', 'High'];
-  const probabilityLevels = ['Low', 'Medium', 'High'];
-  const statusOptions = ['Open', 'Closed'];
+  const levels3: RiskLevel3[] = ['mineur','modéré','majeur'];
+  const statusOptions: RiskStatus[] = ['Ouvert','Clôturé'];
 
   const handleAddRisk = () => {
     setEditingRisk(null);
     setRiskForm({
+      title: '',
       description: '',
-      severity: 'Medium',
-      probability: 'Medium',
+      status: 'Ouvert',
+      impactClient: 'modéré',
+      impactEntreprise: 'modéré',
+      impactOperations: 'modéré',
+      probability: 'modéré',
       mitigation: '',
-      status: 'Open',
+      dateIdentified: new Date().toISOString().split('T')[0],
+      dateClosed: '',
     });
     setIsRiskDialogOpen(true);
   };
@@ -54,78 +66,113 @@ export function RiskList({ project }: RiskListProps) {
   const handleEditRisk = (risk: Risk) => {
     setEditingRisk(risk);
     setRiskForm({
+      title: risk.title,
       description: risk.description,
-      severity: risk.severity,
+      status: risk.status,
+      impactClient: risk.impactClient,
+      impactEntreprise: risk.impactEntreprise,
+      impactOperations: risk.impactOperations,
       probability: risk.probability,
       mitigation: risk.mitigation,
-      status: risk.status,
+      dateIdentified: risk.dateIdentified ? risk.dateIdentified.split('T')[0] : '',
+      dateClosed: risk.dateClosed ? risk.dateClosed.split('T')[0] : '',
     });
     setIsRiskDialogOpen(true);
   };
 
-  const handleSaveRisk = () => {
-    if (!riskForm.description.trim()) {
+  // compute criticality based on impacts and probability
+  const computeCriticality = (impactClient: RiskLevel3, impactEntreprise: RiskLevel3, impactOperations: RiskLevel3, probability: RiskLevel3): RiskCriticality => {
+    const score = (v: RiskLevel3) => v === 'mineur' ? 1 : v === 'modéré' ? 2 : 3;
+    // Simple heuristic: average of top two impacts and probability
+    const impacts = [score(impactClient), score(impactEntreprise), score(impactOperations)].sort((a,b)=>b-a);
+    const avgImpact = Math.round((impacts[0] + impacts[1]) / 2);
+    const p = score(probability);
+    const total = avgImpact + p; // range 2..6
+    if (total >= 6) return 'Critique';
+    if (total === 5) return 'Élevé';
+    if (total === 4) return 'Modéré';
+    return 'Non significatif';
+  };
+
+  // Live computed criticality for the form (read-only display)
+  const liveCrit = computeCriticality(
+    riskForm.impactClient,
+    riskForm.impactEntreprise,
+    riskForm.impactOperations,
+    riskForm.probability
+  );
+
+  const handleSaveRisk = async () => {
+    if (!riskForm.title.trim()) {
       toast({
         title: "Erreur",
-        description: "La description du risque est obligatoire",
+        description: "Le titre du risque est obligatoire",
         variant: "destructive",
       });
       return;
     }
-
-    const newRisk: Risk = {
-      id: editingRisk?.id || crypto.randomUUID(),
+    const criticality = computeCriticality(
+      riskForm.impactClient,
+      riskForm.impactEntreprise,
+      riskForm.impactOperations,
+      riskForm.probability
+    );
+    const payload = {
+      project_id: project.id,
+      title: riskForm.title,
       description: riskForm.description,
-      severity: riskForm.severity,
-      probability: riskForm.probability,
-      mitigation: riskForm.mitigation,
       status: riskForm.status,
-      dateIdentified: editingRisk?.dateIdentified || new Date().toISOString(),
-    };
+      impact_client: riskForm.impactClient,
+      impact_entreprise: riskForm.impactEntreprise,
+      impact_operations: riskForm.impactOperations,
+      probability: riskForm.probability,
+      criticality,
+      mitigation: riskForm.mitigation || null,
+      date_identified: riskForm.dateIdentified ? new Date(riskForm.dateIdentified).toISOString() : null,
+      date_closed: riskForm.status === 'Clôturé' ? (riskForm.dateClosed ? new Date(riskForm.dateClosed).toISOString() : new Date().toISOString()) : null,
+    } as any;
 
-    const updatedRisks = editingRisk
-      ? project.risks.map(risk => risk.id === editingRisk.id ? newRisk : risk)
-      : [...project.risks, newRisk];
-
-    updateProject(project.id, { risks: updatedRisks });
-    setIsRiskDialogOpen(false);
-    
-    toast({
-      title: "Succès",
-      description: editingRisk ? "Risque modifié avec succès" : "Risque ajouté avec succès",
-    });
-  };
-
-  const handleDeleteRisk = (riskId: string) => {
-    const updatedRisks = project.risks.filter(risk => risk.id !== riskId);
-    updateProject(project.id, { risks: updatedRisks });
-    
-    toast({
-      title: "Succès",
-      description: "Risque supprimé avec succès",
-    });
-  };
-
-  const getSeverityColor = (severity: string) => {
-    switch (severity) {
-      case 'High':
-        return 'bg-red-500/10 text-red-600 border-red-500/20';
-      case 'Medium':
-        return 'bg-yellow-500/10 text-yellow-600 border-yellow-500/20';
-      case 'Low':
-        return 'bg-green-500/10 text-green-600 border-green-500/20';
-      default:
-        return 'bg-gray-500/10 text-gray-600 border-gray-500/20';
+    try {
+      if (editingRisk) {
+        const { error } = await supabase.from('risks').update(payload).eq('id', editingRisk.id);
+        if (error) throw error;
+      } else {
+        const { error } = await supabase.from('risks').insert([payload]);
+        if (error) throw error;
+      }
+      setIsRiskDialogOpen(false);
+      toast({ title: 'Succès', description: editingRisk ? 'Risque modifié avec succès' : 'Risque ajouté avec succès' });
+      // refresh project details
+      if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('task:updated', { detail: { projectId: project.id } }));
+    } catch (e:any) {
+      toast({ title: 'Erreur', description: String(e?.message || e), variant: 'destructive' });
     }
   };
 
-  const getStatusColor = (status: string) => {
-    return status === 'Open' 
-      ? 'bg-red-500/10 text-red-600 border-red-500/20'
-      : 'bg-green-500/10 text-green-600 border-green-500/20';
+  const handleDeleteRisk = async (riskId: string) => {
+    try {
+      const { error } = await supabase.from('risks').delete().eq('id', riskId);
+      if (error) throw error;
+      toast({ title: 'Succès', description: 'Risque supprimé avec succès' });
+      if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('task:updated', { detail: { projectId: project.id } }));
+    } catch (e:any) {
+      toast({ title: 'Erreur', description: String(e?.message || e), variant: 'destructive' });
+    }
   };
 
-  const openRisks = project.risks.filter(risk => risk.status === 'Open');
+  const badgeColor = (lvl: RiskLevel3 | RiskCriticality) => {
+    const value = String(lvl).toLowerCase();
+    if (['majeur','élevé','eleve','critique'].some(k => value.includes(k))) return 'bg-red-500/10 text-red-600 border-red-500/20';
+    if (['modéré','modere'].some(k => value.includes(k))) return 'bg-yellow-500/10 text-yellow-600 border-yellow-500/20';
+    if (['mineur','non significatif'].some(k => value.includes(k))) return 'bg-green-500/10 text-green-600 border-green-500/20';
+    return 'bg-gray-500/10 text-gray-600 border-gray-500/20';
+  };
+
+  const getStatusColor = (status: RiskStatus) => status === 'Ouvert'
+    ? 'bg-red-500/10 text-red-600 border-red-500/20'
+    : 'bg-green-500/10 text-green-600 border-green-500/20';
+
+  const openRisks = (project.risks || []).filter(risk => risk.status === 'Ouvert');
 
   return (
     <div className="space-y-4">
@@ -155,66 +202,88 @@ export function RiskList({ project }: RiskListProps) {
             </DialogHeader>
             <div className="space-y-4">
               <div>
+                <Label htmlFor="riskTitle">Titre *</Label>
+                <Input
+                  id="riskTitle"
+                  value={riskForm.title}
+                  onChange={(e) => setRiskForm(prev => ({ ...prev, title: e.target.value }))}
+                  placeholder="Titre du risque"
+                />
+              </div>
+              <div>
                 <Label htmlFor="riskDescription">Description du Risque *</Label>
                 <Textarea
                   id="riskDescription"
-                  value={riskForm.description}
+                  value={riskForm.description ?? ''}
                   onChange={(e) => setRiskForm(prev => ({ ...prev, description: e.target.value }))}
                   placeholder="Description du risque"
                   rows={3}
                 />
               </div>
 
-              <div className="grid grid-cols-3 gap-4">
+                <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
                 <div>
-                  <Label htmlFor="riskSeverity">Gravité</Label>
-                  <Select 
-                    value={riskForm.severity} 
-                    onValueChange={(value) => setRiskForm(prev => ({ ...prev, severity: value as any }))}
-                  >
+                  <Label>Impact Client</Label>
+                  <Select value={riskForm.impactClient} onValueChange={(value) => setRiskForm(prev => ({ ...prev, impactClient: value as RiskLevel3 }))}>
                     <SelectTrigger>
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
-                      {severityLevels.map(level => (
-                        <SelectItem key={level} value={level}>{level}</SelectItem>
-                      ))}
+                      {levels3.map(level => (<SelectItem key={level} value={level}>{level}</SelectItem>))}
                     </SelectContent>
                   </Select>
                 </div>
-
                 <div>
-                  <Label htmlFor="riskProbability">Probabilité</Label>
-                  <Select 
-                    value={riskForm.probability} 
-                    onValueChange={(value) => setRiskForm(prev => ({ ...prev, probability: value as any }))}
-                  >
+                  <Label>Impact Entreprise</Label>
+                  <Select value={riskForm.impactEntreprise} onValueChange={(value) => setRiskForm(prev => ({ ...prev, impactEntreprise: value as RiskLevel3 }))}>
                     <SelectTrigger>
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
-                      {probabilityLevels.map(level => (
-                        <SelectItem key={level} value={level}>{level}</SelectItem>
-                      ))}
+                      {levels3.map(level => (<SelectItem key={level} value={level}>{level}</SelectItem>))}
                     </SelectContent>
                   </Select>
                 </div>
-
                 <div>
-                  <Label htmlFor="riskStatus">Statut</Label>
-                  <Select 
-                    value={riskForm.status} 
-                    onValueChange={(value) => setRiskForm(prev => ({ ...prev, status: value as any }))}
-                  >
+                  <Label>Impact Métiers Opérationnels</Label>
+                  <Select value={riskForm.impactOperations} onValueChange={(value) => setRiskForm(prev => ({ ...prev, impactOperations: value as RiskLevel3 }))}>
                     <SelectTrigger>
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
-                      {statusOptions.map(status => (
-                        <SelectItem key={status} value={status}>{status}</SelectItem>
-                      ))}
+                      {levels3.map(level => (<SelectItem key={level} value={level}>{level}</SelectItem>))}
                     </SelectContent>
                   </Select>
+                </div>
+                <div>
+                  <Label>Probabilité</Label>
+                  <Select value={riskForm.probability} onValueChange={(value) => setRiskForm(prev => ({ ...prev, probability: value as RiskLevel3 }))}>
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {levels3.map(level => (<SelectItem key={level} value={level}>{level}</SelectItem>))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div>
+                  <Label>Statut</Label>
+                  <Select value={riskForm.status} onValueChange={(value) => setRiskForm(prev => ({ ...prev, status: value as RiskStatus }))}>
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {statusOptions.map(status => (<SelectItem key={status} value={status}>{status}</SelectItem>))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              </div>
+
+              {/* Criticité calculée (lecture seule) */}
+              <div>
+                <Label>Criticité (calculée)</Label>
+                <div className="mt-1">
+                  <Badge className={badgeColor(liveCrit)}>{liveCrit}</Badge>
                 </div>
               </div>
 
@@ -222,11 +291,32 @@ export function RiskList({ project }: RiskListProps) {
                 <Label htmlFor="riskMitigation">Plan d'Atténuation</Label>
                 <Textarea
                   id="riskMitigation"
-                  value={riskForm.mitigation}
+                  value={riskForm.mitigation ?? ''}
                   onChange={(e) => setRiskForm(prev => ({ ...prev, mitigation: e.target.value }))}
                   placeholder="Plan d'atténuation du risque"
                   rows={3}
                 />
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <Label>Date d'identification</Label>
+                  <Input
+                    type="date"
+                    value={riskForm.dateIdentified || ''}
+                    onChange={(e) => setRiskForm(prev => ({ ...prev, dateIdentified: e.target.value }))}
+                  />
+                </div>
+                {riskForm.status === 'Clôturé' && (
+                  <div>
+                    <Label>Date de clôture</Label>
+                    <Input
+                      type="date"
+                      value={riskForm.dateClosed || ''}
+                      onChange={(e) => setRiskForm(prev => ({ ...prev, dateClosed: e.target.value }))}
+                    />
+                  </div>
+                )}
               </div>
 
               <div className="flex justify-end gap-2">
@@ -242,7 +332,7 @@ export function RiskList({ project }: RiskListProps) {
         </Dialog>
       </div>
 
-      {project.risks.length === 0 ? (
+      {(project.risks || []).length === 0 ? (
         <Card>
           <CardContent className="flex flex-col items-center justify-center py-12">
             <AlertTriangle className="h-12 w-12 text-muted-foreground mb-4" />
@@ -255,13 +345,13 @@ export function RiskList({ project }: RiskListProps) {
         </Card>
       ) : (
         <div className="space-y-4">
-          {project.risks.map((risk) => (
+          {(project.risks || []).map((risk) => (
             <Card key={risk.id}>
               <CardHeader>
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-3">
                     <AlertTriangle className="h-5 w-5 text-yellow-600" />
-                    <CardTitle className="text-lg">Risque</CardTitle>
+                    <CardTitle className="text-lg">{risk.title}</CardTitle>
                     <Badge className={getStatusColor(risk.status)}>
                       {risk.status}
                     </Badge>
@@ -284,26 +374,25 @@ export function RiskList({ project }: RiskListProps) {
               
               <CardContent className="space-y-4">
                 <p className="text-sm">{risk.description}</p>
-                
-                <div className="flex items-center gap-4">
+
+                {/* Affichage compact: uniquement la criticité + date */}
+                <div className="flex items-center gap-6">
                   <div className="flex items-center gap-2">
-                    <span className="text-sm text-muted-foreground">Gravité:</span>
-                    <Badge className={getSeverityColor(risk.severity)}>
-                      {risk.severity}
+                    <span className="text-sm text-muted-foreground">Criticité:</span>
+                    <Badge className={badgeColor(risk.criticality)}>
+                      {risk.criticality}
                     </Badge>
                   </div>
-                  
-                  <div className="flex items-center gap-2">
-                    <span className="text-sm text-muted-foreground">Probabilité:</span>
-                    <Badge className={getSeverityColor(risk.probability)}>
-                      {risk.probability}
-                    </Badge>
-                  </div>
-                  
                   <div className="flex items-center gap-2">
                     <span className="text-sm text-muted-foreground">Identifié le:</span>
                     <span className="text-sm">{new Date(risk.dateIdentified).toLocaleDateString('fr-FR')}</span>
                   </div>
+                  {risk.status === 'Clôturé' && risk.dateClosed && (
+                    <div className="flex items-center gap-2">
+                      <span className="text-sm text-muted-foreground">Clôturé le:</span>
+                      <span className="text-sm">{new Date(risk.dateClosed).toLocaleDateString('fr-FR')}</span>
+                    </div>
+                  )}
                 </div>
 
                 {risk.mitigation && (

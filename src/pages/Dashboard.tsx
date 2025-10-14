@@ -4,7 +4,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Link } from 'react-router-dom';
 import { AlertTriangle, Clock, CheckCircle } from 'lucide-react';
 import { getOverdueTasks } from '@/lib/projectUtils';
-import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, PieChart, Pie, Cell, Legend, CartesianGrid, LabelList } from 'recharts';
+import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, PieChart, Pie, Cell, Legend, CartesianGrid, LabelList, LineChart, Line } from 'recharts';
 import { Dialog, DialogTrigger, DialogContent, DialogTitle, DialogHeader } from '@/components/ui/dialog';
 
 export default function Dashboard() {
@@ -70,6 +70,142 @@ export default function Dashboard() {
   const managerData = topNWithOthers(aggregateCounts(projects, 'projectManager'), 8);
   const departmentData = topNWithOthers(aggregateCounts(projects, 'department'), 8);
   const statusData = aggregateCounts(projects, 'status');
+
+  // Projects by type (Agile, Waterfall, Hybride)
+  // Normalize common variants (e.g., 'Mixte' -> 'Hybride', different casing)
+  const canonicalizeType = (t: any) => {
+    if (!t && t !== 0) return 'Inconnu';
+    const s = String(t).trim().toLowerCase();
+    if (s === '' || s === 'unknown' || s === 'inconnu') return 'Inconnu';
+    if (s === 'mixte' || s === 'hybride' || s === 'hybrid') return 'Hybride';
+    if (s.includes('agile')) return 'Agile';
+    if (s.includes('water') || s.includes('cascade') || s.includes('waterfall')) return 'Waterfall';
+    // default: capitalize first letter
+    return s.charAt(0).toUpperCase() + s.slice(1);
+  };
+
+  const projectsWithNormalizedType = (projects || []).map((p:any) => ({ ...p, type: canonicalizeType(p?.type) }));
+  const typeData = aggregateCounts(projectsWithNormalizedType, 'type');
+  const typeColorMap: Record<string,string> = {
+    'Agile': '#10b981',
+    'Waterfall': '#3b82f6',
+    'Hybride': '#f59e0b',
+    'Inconnu': '#6b7280',
+  };
+
+  // Completed projects evolution by period (month / quarter / year)
+  const [granularity, setGranularity] = React.useState<'month' | 'quarter' | 'year'>('month');
+  const [startDate, setStartDate] = React.useState<string>('');
+  const [endDate, setEndDate] = React.useState<string>('');
+
+  const parsePeriodToDate = (period: string, gran: string) => {
+    try {
+      if (gran === 'month') {
+        const [y,m] = period.split('-').map(Number);
+        return new Date(y, (m || 1) - 1, 1).getTime();
+      }
+      if (gran === 'quarter') {
+        const [y, qpart] = period.split('-Q');
+        const q = Number(qpart || 1);
+        return new Date(Number(y), (q - 1) * 3, 1).getTime();
+      }
+      // year
+      return new Date(Number(period), 0, 1).getTime();
+    } catch {
+      return 0;
+    }
+  };
+
+  const formatBucketLabel = (period: string, gran: string) => {
+    try {
+      if (gran === 'month') {
+        const [y,m] = period.split('-').map(Number);
+        const d = new Date(y, (m || 1) - 1, 1);
+        return d.toLocaleString('fr-FR', { month: 'short', year: 'numeric' });
+      }
+      if (gran === 'quarter') {
+        const [y, qpart] = period.split('-Q');
+        return `T${qpart} ${y}`;
+      }
+      return `${period}`;
+    } catch {
+      return period;
+    }
+  };
+
+  const completedByPeriod = React.useMemo(() => {
+    // count completed projects by chosen period using actual_end_date or similar
+    const counts = new Map<string, number>();
+    const dates: number[] = [];
+    // normalize provided start/end filters
+    const startFilterTime = startDate ? new Date(startDate + 'T00:00:00').getTime() : null;
+    const endFilterTime = endDate ? new Date(endDate + 'T23:59:59').getTime() : null;
+    (projects || []).forEach((p:any) => {
+      // only consider projects with status 'Terminé'
+      if (String(p.status) !== 'Terminé') return;
+      // prefer the real end/completion date stored on the project record
+      const dateStr = p.actual_end_date ?? p.actualEndDate ?? p.end_date ?? p.endDate ?? p.completed_at ?? p.completedAt;
+      if (!dateStr) return;
+      const d = new Date(dateStr);
+      if (isNaN(d.getTime())) return;
+      const t = d.getTime();
+      // apply range filters if any
+      if (startFilterTime !== null && t < startFilterTime) return;
+      if (endFilterTime !== null && t > endFilterTime) return;
+      // only consider projects with a completion date
+      const year = d.getFullYear();
+      if (granularity === 'month') {
+        const key = `${year}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+        counts.set(key, (counts.get(key) || 0) + 1);
+      } else if (granularity === 'quarter') {
+        const q = Math.floor(d.getMonth() / 3) + 1;
+        const key = `${year}-Q${q}`;
+        counts.set(key, (counts.get(key) || 0) + 1);
+      } else {
+        const key = `${year}`;
+        counts.set(key, (counts.get(key) || 0) + 1);
+      }
+      dates.push(t);
+    });
+
+  if (counts.size === 0) return [];
+
+  // decide min/max time using either filtered dates or user-provided range
+  const minTime = startFilterTime !== null ? startFilterTime : Math.min(...dates);
+  const maxTime = endFilterTime !== null ? endFilterTime : Math.max(...dates);
+    const result: Array<{ period: string; count: number; label?: string }> = [];
+
+    if (granularity === 'month') {
+      let cur = new Date(new Date(minTime).getFullYear(), new Date(minTime).getMonth(), 1);
+      const end = new Date(new Date(maxTime).getFullYear(), new Date(maxTime).getMonth(), 1);
+      while (cur.getTime() <= end.getTime()) {
+        const key = `${cur.getFullYear()}-${String(cur.getMonth() + 1).padStart(2, '0')}`;
+        result.push({ period: key, count: counts.get(key) || 0, label: formatBucketLabel(key, 'month') });
+        cur.setMonth(cur.getMonth() + 1);
+      }
+    } else if (granularity === 'quarter') {
+      let minD = new Date(minTime);
+      let start = new Date(minD.getFullYear(), Math.floor(minD.getMonth() / 3) * 3, 1);
+      let maxD = new Date(maxTime);
+      let end = new Date(maxD.getFullYear(), Math.floor(maxD.getMonth() / 3) * 3, 1);
+      let cur = start;
+      while (cur.getTime() <= end.getTime()) {
+        const q = Math.floor(cur.getMonth() / 3) + 1;
+        const key = `${cur.getFullYear()}-Q${q}`;
+        result.push({ period: key, count: counts.get(key) || 0, label: formatBucketLabel(key, 'quarter') });
+        cur.setMonth(cur.getMonth() + 3);
+      }
+    } else {
+      const minY = new Date(minTime).getFullYear();
+      const maxY = new Date(maxTime).getFullYear();
+      for (let y = minY; y <= maxY; y++) {
+        const key = `${y}`;
+        result.push({ period: key, count: counts.get(key) || 0, label: formatBucketLabel(key, 'year') });
+      }
+    }
+
+    return result;
+  }, [projects, granularity]);
 
   // Distinct palettes per chart
   const managerColors = ['#2563eb', '#10b981', '#f97316', '#8b5cf6', '#ef4444', '#06b6d4', '#7c3aed', '#f59e0b'];
@@ -184,6 +320,36 @@ export default function Dashboard() {
         </Card>
 
         <Card>
+          <CardHeader className="flex items-center justify-between">
+            <CardTitle>Évolution des projets terminés</CardTitle>
+            <div className="flex items-center gap-2">
+              <label className="text-sm">Début</label>
+              <input type="date" value={startDate} onChange={(e:any) => setStartDate(e.target.value)} className="border rounded px-2 py-1 text-sm" />
+              <label className="text-sm">Fin</label>
+              <input type="date" value={endDate} onChange={(e:any) => setEndDate(e.target.value)} className="border rounded px-2 py-1 text-sm" />
+              <select value={granularity} onChange={(e:any) => setGranularity(e.target.value)} className="border rounded px-2 py-1 text-sm">
+                <option value="month">Par mois</option>
+                <option value="quarter">Par trimestre</option>
+                <option value="year">Par année</option>
+              </select>
+            </div>
+          </CardHeader>
+          <CardContent>
+            <div style={{ width: '100%', height: 260 }} className="md:h-[300px]">
+              <ResponsiveContainer>
+                <LineChart data={completedByPeriod} margin={{ top: 20, right: 24, left: 10, bottom: 40 }}>
+                  <CartesianGrid strokeDasharray="3 3" />
+                  <XAxis dataKey="label" angle={-35} textAnchor="end" height={60} />
+                  <YAxis allowDecimals={false} />
+                  <Tooltip />
+                  <Line type="monotone" dataKey="count" stroke="#3b82f6" strokeWidth={2} dot={{ r: 3 }} />
+                </LineChart>
+              </ResponsiveContainer>
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card>
           <CardHeader>
             <CardTitle>Projets par Département</CardTitle>
           </CardHeader>
@@ -235,16 +401,20 @@ export default function Dashboard() {
           <CardContent>
             <Dialog>
               <DialogTrigger asChild>
-                <div style={{ width: '100%', height: 240, cursor: 'zoom-in' }} className="flex items-center justify-center focus:outline-none md:h-[260px]" tabIndex={0}>
+                <div style={{ width: '100%', height: 240, cursor: 'zoom-in' }} className="flex items-center focus:outline-none md:h-[260px]" tabIndex={0}>
                   <ResponsiveContainer>
-                    <PieChart>
-                      <Pie data={statusData} dataKey="count" nameKey="name" cx="50%" cy="45%" outerRadius={80} label>
+                    <BarChart data={statusData} layout="vertical" margin={{ top: 16, right: 16, left: 60, bottom: 16 }}>
+                      <CartesianGrid strokeDasharray="3 3" />
+                      <XAxis type="number" allowDecimals={false} />
+                      <YAxis dataKey="name" type="category" width={140} />
+                      <Tooltip />
+                      <Bar dataKey="count">
+                        <LabelList dataKey="count" position="right" />
                         {statusData.map((s, i) => (
                           <Cell key={s.name} fill={statusColorMap[s.name] ?? pieColors[i % pieColors.length]} />
                         ))}
-                      </Pie>
-                      <Legend layout="horizontal" verticalAlign="bottom" align="center" />
-                    </PieChart>
+                      </Bar>
+                    </BarChart>
                   </ResponsiveContainer>
                 </div>
               </DialogTrigger>
@@ -254,12 +424,57 @@ export default function Dashboard() {
                 </DialogHeader>
                 <div style={{ width: '100%', height: '80vh' }}>
                   <ResponsiveContainer>
+                    <BarChart data={statusData} layout="vertical" margin={{ top: 20, right: 32, left: 160, bottom: 20 }}>
+                      <CartesianGrid strokeDasharray="3 3" />
+                      <XAxis type="number" allowDecimals={false} />
+                      <YAxis dataKey="name" type="category" width={200} />
+                      <Tooltip />
+                      <Bar dataKey="count">
+                        <LabelList dataKey="count" position="right" />
+                        {statusData.map((s, i) => (
+                          <Cell key={s.name} fill={statusColorMap[s.name] ?? pieColors[i % pieColors.length]} />
+                        ))}
+                      </Bar>
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+              </DialogContent>
+            </Dialog>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle>Projets par Type</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <Dialog>
+              <DialogTrigger asChild>
+                <div style={{ width: '100%', height: 240, cursor: 'zoom-in' }} className="flex items-center justify-center focus:outline-none md:h-[260px]" tabIndex={0}>
+                  <ResponsiveContainer>
                     <PieChart>
-                      <Pie data={statusData} dataKey="count" nameKey="name" cx="50%" cy="45%" outerRadius={220} label>
-                          {statusData.map((s, i) => (
-                            <Cell key={s.name} fill={statusColorMap[s.name] ?? pieColors[i % pieColors.length]} />
-                          ))}
-                        </Pie>
+                      <Pie data={typeData} dataKey="count" nameKey="name" cx="50%" cy="45%" outerRadius={80} label>
+                        {typeData.map((s, i) => (
+                          <Cell key={s.name} fill={typeColorMap[s.name] ?? pieColors[i % pieColors.length]} />
+                        ))}
+                      </Pie>
+                      <Legend layout="horizontal" verticalAlign="bottom" align="center" />
+                    </PieChart>
+                  </ResponsiveContainer>
+                </div>
+              </DialogTrigger>
+              <DialogContent className="w-screen h-screen max-w-none p-6 sm:rounded-none">
+                <DialogHeader>
+                  <DialogTitle>Projets par Type — Agrandi (Échap pour fermer)</DialogTitle>
+                </DialogHeader>
+                <div style={{ width: '100%', height: '80vh' }}>
+                  <ResponsiveContainer>
+                    <PieChart>
+                      <Pie data={typeData} dataKey="count" nameKey="name" cx="50%" cy="45%" outerRadius={220} label>
+                        {typeData.map((s, i) => (
+                          <Cell key={s.name} fill={typeColorMap[s.name] ?? pieColors[i % pieColors.length]} />
+                        ))}
+                      </Pie>
                       <Legend layout="horizontal" verticalAlign="bottom" align="center" />
                     </PieChart>
                   </ResponsiveContainer>

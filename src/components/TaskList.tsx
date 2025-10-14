@@ -418,7 +418,22 @@ export function TaskList({ project }: TaskListProps) {
                       </Badge>
                       {/* Overdue indicator (includes tasks finished late) */}
                       {isTaskOverdue(task) ? (
-                        <Badge className="bg-red-100 text-red-800">En retard</Badge>
+                        <div className="flex items-center gap-2">
+                          <Badge className="bg-red-100 text-red-800">En retard</Badge>
+                          <button
+                            className="text-xs underline text-red-700 hover:text-red-800"
+                            onClick={() => {
+                              setExpandedTaskId(task.id);
+                              setTimeout(() => {
+                                const el = document.getElementById(`delay-editor-${task.id}`);
+                                if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                              }, 50);
+                            }}
+                            title="Ajouter un motif de retard"
+                          >
+                            Ajouter motif retard
+                          </button>
+                        </div>
                       ) : null}
                     </div>
                   </div>
@@ -473,7 +488,7 @@ export function TaskList({ project }: TaskListProps) {
                     <div className="mt-3">
                       <SubtaskList taskId={task.id} />
                       <TaskReminders taskId={task.id} />
-                      <TaskDelayEditor task={task} onSaved={() => {
+                      <TaskDelayEditor task={task} isOverdue={isTaskOverdue(task)} anchorId={`delay-editor-${task.id}`} onSaved={() => {
                         // refresh tasks via the hook by fetching the task
                         if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('task:updated', { detail: { id: task.id } }));
                       }} />
@@ -490,11 +505,12 @@ export function TaskList({ project }: TaskListProps) {
 // Removed duplicate and stray JSX after main return block
 }
 
-function TaskDelayEditor({ task, onSaved }: { task: any; onSaved?: () => void }) {
+function TaskDelayEditor({ task, onSaved, isOverdue, anchorId }: { task: any; onSaved?: () => void; isOverdue?: boolean; anchorId?: string }) {
   const [reasons, setReasons] = useState<any[]>([]);
   const [selected, setSelected] = useState<number | null>(null);
   const [note, setNote] = useState('');
   const [daysImpact, setDaysImpact] = useState<number>(0);
+  const [hasExisting, setHasExisting] = useState(false);
   const { toast } = useToast();
 
   useEffect(() => {
@@ -510,14 +526,21 @@ function TaskDelayEditor({ task, onSaved }: { task: any; onSaved?: () => void })
     // load existing delay; if none, fetch task and compute daysImpact client-side
       try {
       const supabase = (await import('../lib/supabase')).default;
-      // try reading from task_delays table (conventional name)
-      const { data: existing, error: exErr } = await supabase.from('task_delays').select('*').eq('task_id', task.id).maybeSingle();
+      // try reading latest from task_delays; there may be multiple rows -> pick last one to avoid 406 from maybeSingle
+      const { data: existing, error: exErr } = await supabase
+        .from('task_delays')
+        .select('*')
+        .eq('task_id', task.id)
+        .order('id', { ascending: false })
+        .limit(1)
+        .maybeSingle();
       if (exErr) throw exErr;
       if (existing) {
         const e = camelizeKeys(existing as any) as any;
         setSelected(e.reasonId || e.reason_id);
         setNote(e.note || '');
         setDaysImpact(e.daysImpact || e.days_impact || 0);
+        setHasExisting(true);
       } else {
         // compute from task
         const { data: t, error: tErr } = await supabase.from('tasks').select('*').eq('id', task.id).maybeSingle();
@@ -561,7 +584,7 @@ function TaskDelayEditor({ task, onSaved }: { task: any; onSaved?: () => void })
   const remove = async () => {
     try {
       const supabase = (await import('../lib/supabase')).default;
-  const { data, error } = await supabase.from('task_delays').delete().eq('task_id', task.id).select().single();
+  const { error } = await supabase.from('task_delays').delete().eq('task_id', task.id);
       if (error) throw error;
       // clear local state and notify listeners
       setSelected(null);
@@ -575,17 +598,24 @@ function TaskDelayEditor({ task, onSaved }: { task: any; onSaved?: () => void })
     }
   };
 
+  const canEdit = !!isOverdue || hasExisting;
+
   return (
-    <div className="mt-4 border-t pt-4">
-      <h4 className="text-sm font-medium mb-2">Motif de retard (Phase 1)</h4>
+    <div id={anchorId} className="mt-4 border-t pt-4">
+      <div className="flex items-center justify-between mb-2">
+        <h4 className="text-sm font-medium">Motif de retard (Phase 1)</h4>
+        {!canEdit && (
+          <span className="text-xs text-muted-foreground">La tâche n'est pas en retard — édition désactivée</span>
+        )}
+      </div>
       <div className="flex gap-2 items-center">
-        <select value={selected ?? ''} onChange={(e) => setSelected(e.target.value ? Number(e.target.value) : null)} className="border px-2 py-1 rounded">
+        <select disabled={!canEdit} value={selected ?? ''} onChange={(e) => setSelected(e.target.value ? Number(e.target.value) : null)} className="border px-2 py-1 rounded disabled:bg-gray-100">
           <option value="">-- Aucune --</option>
           {reasons.map(r => <option key={r.id} value={r.id}>{r.label}</option>)}
         </select>
-  <input type="number" className="border px-2 py-1 rounded w-28" value={daysImpact} onChange={(e) => setDaysImpact(parseInt(e.target.value) || 0)} placeholder="Jours impact (calculé)" />
-        <input className="border px-2 py-1 rounded flex-1" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Note (optionnelle)" />
-        <Button size="sm" onClick={save}>Enregistrer</Button>
+  <input disabled={!canEdit} type="number" className="border px-2 py-1 rounded w-28 disabled:bg-gray-100" value={daysImpact} onChange={(e) => setDaysImpact(parseInt(e.target.value) || 0)} placeholder="Jours impact (calculé)" />
+        <input disabled={!canEdit} className="border px-2 py-1 rounded flex-1 disabled:bg-gray-100" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Note (optionnelle)" />
+        <Button size="sm" onClick={save} disabled={!canEdit} title={canEdit ? '' : 'Disponible uniquement pour les tâches en retard'}>Enregistrer</Button>
         <Button size="sm" variant="outline" onClick={remove}>Supprimer</Button>
       </div>
     </div>

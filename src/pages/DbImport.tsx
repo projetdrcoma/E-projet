@@ -397,6 +397,101 @@ export default function DbImport() {
     } catch (e:any) { setMessage('Export EB échoué: ' + (e?.message||String(e))); }
   };
 
+  // Generic exporter for any table name
+  const exportTable = async (tableName: string) => {
+    try {
+      setMessage(`Export ${tableName} en cours...`);
+      const { data: rows, error } = await supabase.from(tableName).select('*');
+      if (error) throw error;
+      if (!rows || rows.length === 0) {
+        setMessage(`Aucune donnée dans la table ${tableName}`);
+        return;
+      }
+
+      // Ensure consistent column order by using keys from first row
+      const first = rows[0] as Record<string, any>;
+      const headers = Object.keys(first);
+
+      // Convert rows to plain values and normalize Dates
+      const aoa: any[] = [];
+      aoa.push(headers);
+      rows.forEach((r: any) => {
+        const row = headers.map(h => {
+          const v = r[h];
+          if (v === null || v === undefined) return '';
+          if (v instanceof Date) return v.toISOString();
+          // supabase may return timestamps as strings already
+          return typeof v === 'object' ? JSON.stringify(v) : String(v);
+        });
+        aoa.push(row);
+      });
+
+      const ws = XLSX.utils.aoa_to_sheet(aoa);
+      const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, tableName);
+      const wbout = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+      const blob = new Blob([wbout], { type: 'application/octet-stream' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a'); a.href = url; a.download = `phase-glide-${tableName}.xlsx`; document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
+      setMessage(`Export ${tableName} généré.`);
+    } catch (e: any) {
+      console.error('exportTable error', e);
+      setMessage(`Export ${tableName} échoué: ${e?.message || String(e)}`);
+    }
+  };
+
+  // Export multiple tables into one workbook, each table in its own sheet
+  const exportAllTables = async (tables: string[]) => {
+    try {
+      setMessage('Export multi-tables en cours...');
+      const wb = XLSX.utils.book_new();
+      for (const tableName of tables) {
+        try {
+          const { data: rows, error } = await supabase.from(tableName).select('*');
+          if (error) {
+            console.warn(`Skipping ${tableName} due to error`, error);
+            continue;
+          }
+          if (!rows || rows.length === 0) {
+            // create empty sheet with header placeholder
+            const ws = XLSX.utils.aoa_to_sheet([['no_rows']]);
+            XLSX.utils.book_append_sheet(wb, ws, tableName);
+            continue;
+          }
+
+          // compute union of keys to keep a consistent header order
+          const headerSet = new Set<string>();
+          rows.forEach((r: any) => Object.keys(r || {}).forEach(k => headerSet.add(k)));
+          const headers = Array.from(headerSet);
+
+          const aoa: any[] = [];
+          aoa.push(headers);
+          rows.forEach((r: any) => {
+            const row = headers.map(h => {
+              const v = r[h];
+              if (v === null || v === undefined) return '';
+              if (v instanceof Date) return v.toISOString();
+              return typeof v === 'object' ? JSON.stringify(v) : String(v);
+            });
+            aoa.push(row);
+          });
+          const ws = XLSX.utils.aoa_to_sheet(aoa);
+          XLSX.utils.book_append_sheet(wb, ws, tableName.substring(0,31)); // sheet names max 31 chars
+        } catch (e:any) {
+          console.error('exportAllTables inner error for', tableName, e);
+        }
+      }
+
+      const wbout = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+      const blob = new Blob([wbout], { type: 'application/octet-stream' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a'); a.href = url; a.download = `phase-glide-all-tables.xlsx`; document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
+      setMessage('Export multi-tables généré.');
+    } catch (e:any) {
+      console.error('exportAllTables error', e);
+      setMessage('Export multi-tables échoué: ' + (e?.message || String(e)));
+    }
+  };
+
   const clearProjectTasks = async () => {
     if (!projectId) {
       setMessage("Sélectionnez d'abord un projet.");
@@ -638,6 +733,23 @@ export default function DbImport() {
         ) : (
           <Button variant="destructive" onClick={clearProjects} disabled={clearing}>{clearing ? 'Suppression...' : 'Vider la table (projets)'}</Button>
         )}
+      </div>
+
+      {/* Export existing tables to XLSX */}
+      <div className="mt-8 border-t pt-4">
+        <h2 className="text-lg font-semibold mb-2">Exporter les données</h2>
+        <div className="text-sm text-muted-foreground mb-2">Télécharger les données actuelles pour analyse (Excel / Power BI)</div>
+        <div className="flex gap-2 flex-wrap">
+          <Button onClick={() => exportTable('projects')}>Exporter Projects</Button>
+          <Button onClick={() => exportTable('tasks')}>Exporter Tasks</Button>
+          <Button onClick={() => exportTable('ebs')}>Exporter EBs</Button>
+          <Button onClick={() => exportTable('risks')}>Exporter Risks</Button>
+          <Button onClick={() => exportTable('subtasks')}>Exporter Subtasks</Button>
+          <Button onClick={() => exportTable('reminders')}>Exporter Reminders</Button>
+          <Button onClick={() => exportTable('task_delays')}>Exporter Task Delays</Button>
+          <Button onClick={() => exportTable('slippages')}>Exporter Slippages</Button>
+          <Button variant="outline" onClick={() => exportAllTables(['projects','tasks','ebs','risks','subtasks','reminders','task_delays','slippages'])}>Exporter toutes les tables</Button>
+        </div>
       </div>
 
       {message && <div className="mt-4 text-sm text-muted-foreground">{message}</div>}

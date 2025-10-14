@@ -13,13 +13,14 @@ import { Select, SelectTrigger, SelectContent, SelectItem, SelectValue } from '@
 import useLocalStorage from '@/hooks/useLocalStorage';
 
 export default function Projects() {
-  const { projects } = useApiProjects();
+  const { projects, loading } = useApiProjects();
   const [weights] = useLocalStorage('pg:phaseWeights', undefined as any);
 
   const [q, setQ] = useLocalStorage<string>('projects.q', '');
   const [filterManager, setFilterManager] = useLocalStorage<string>('projects.filterManager', '');
   const [filterDepartment, setFilterDepartment] = useLocalStorage<string>('projects.filterDepartment', '');
   const [filterStatus, setFilterStatus] = useLocalStorage<string>('projects.filterStatus', '');
+  const [filterType, setFilterType] = useLocalStorage<string>('projects.filterType', '');
 
   // Client-side pagination
   const [page, setPage] = useLocalStorage<number>('projects.page', 1);
@@ -28,16 +29,32 @@ export default function Projects() {
   const managers = useMemo(() => Array.from(new Set(projects.map(p => p.projectManager).filter(Boolean))), [projects]);
   const departments = useMemo(() => Array.from(new Set(projects.map(p => p.department).filter(Boolean))), [projects]);
   const statuses = useMemo(() => Array.from(new Set(projects.map(p => p.status).filter(Boolean))), [projects]);
+  // Normalize project types for consistent filtering (Agile / Waterfall / Hybride / Inconnu / others)
+  const canonicalizeType = (t: any) => {
+    if (!t && t !== 0) return 'Inconnu';
+    const s = String(t).trim().toLowerCase();
+    if (s === '' || s === 'unknown' || s === 'inconnu') return 'Inconnu';
+    if (s === 'mixte' || s === 'hybride' || s === 'hybrid') return 'Hybride';
+    if (s.includes('agile')) return 'Agile';
+    if (s.includes('water') || s.includes('cascade') || s.includes('waterfall')) return 'Waterfall';
+    return s.charAt(0).toUpperCase() + s.slice(1);
+  };
+  const types = useMemo(() => Array.from(new Set(projects.map(p => canonicalizeType(p?.type)).filter(Boolean))), [projects]);
 
   const filteredProjects = useMemo(() => {
+    // apply same canonicalization for type when filtering
     return projects.filter(p => {
       if (q && !p.name?.toLowerCase().includes(q.toLowerCase())) return false;
       if (filterManager && String(p.projectManager) !== String(filterManager)) return false;
       if (filterDepartment && String(p.department) !== String(filterDepartment)) return false;
       if (filterStatus && String(p.status) !== String(filterStatus)) return false;
+      if (filterType) {
+        const ct = canonicalizeType(p?.type);
+        if (String(ct) !== String(filterType)) return false;
+      }
       return true;
     });
-  }, [projects, q, filterManager, filterDepartment, filterStatus]);
+  }, [projects, q, filterManager, filterDepartment, filterStatus, filterType]);
 
   const getStatusColor = (status: string) => {
     switch (status) {
@@ -127,11 +144,31 @@ export default function Projects() {
                 </SelectContent>
               </Select>
 
-              <Button variant="ghost" onClick={() => { setQ(''); setFilterManager(''); setFilterDepartment(''); setFilterStatus(''); setPage(1); }} className="w-full sm:w-auto">Effacer</Button>
+              <Select value={filterType || '__all__'} onValueChange={(v) => { setFilterType(v === '__all__' ? '' : v); setPage(1); }}>
+                <SelectTrigger className="w-full sm:w-[160px]">
+                  <SelectValue>{filterType || 'Tous les types'}</SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="__all__">Tous les types</SelectItem>
+                  {types.map(t => <SelectItem key={t} value={t}>{t}</SelectItem>)}
+                </SelectContent>
+              </Select>
+
+              <Button variant="ghost" onClick={() => { setQ(''); setFilterManager(''); setFilterDepartment(''); setFilterStatus(''); setFilterType(''); setPage(1); }} className="w-full sm:w-auto">Effacer</Button>
             </div>
           </div>
 
-          {filteredProjects.length === 0 ? (
+          {loading ? (
+            <div className="text-center py-8">
+              <div className="inline-flex items-center gap-2">
+                <svg className="animate-spin h-5 w-5 text-blue-600" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                  <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
+                  <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"></path>
+                </svg>
+                <span>Chargement des projets...</span>
+              </div>
+            </div>
+          ) : filteredProjects.length === 0 ? (
             <div className="text-center py-8">
               <p className="text-muted-foreground mb-4">Aucun projet trouvé</p>
               <Link to="/projects/new">

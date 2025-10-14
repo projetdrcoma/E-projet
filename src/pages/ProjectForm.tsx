@@ -21,7 +21,7 @@ const departments: Department[] = [
   'TRANSVERSES/OMG'
 ];
 const projectManagers: ProjectManager[] = ['Mamy Hery', 'Sarobidy', 'Zara'];
-const projectTypes: ProjectType[] = ['Agile', 'TTM', 'Mixte'];
+const projectTypes: ProjectType[] = ['Agile', 'Waterfall', 'Hybride'];
 const milestones: Milestone[] = [
   'PLANIFICATION DU PROJET (T-1/T0)',
   'MISE EN ŒUVRE (T1/T2)',
@@ -115,6 +115,11 @@ export default function ProjectForm() {
   }, [search]);
 
   const handleInputChange = (field: string, value: string) => {
+    // When status becomes 'Terminé', ensure milestone is set to CLOTURE
+    if (field === 'status' && value === 'Terminé') {
+      setFormData(prev => ({ ...prev, status: value as ProjectStatus, milestone: 'CLOTURE' as Milestone }));
+      return;
+    }
     setFormData(prev => ({ ...prev, [field]: value }));
   };
 
@@ -130,6 +135,11 @@ export default function ProjectForm() {
       });
       return;
     }
+      // If project is marked as Terminé, actualEndDate must be provided
+      if (formData.status === 'Terminé' && !formData.actualEndDate) {
+        toast({ title: 'Erreur', description: 'Pour un projet Terminé, la date de fin réelle est obligatoire.', variant: 'destructive' });
+        return;
+      }
     try {
       if (isEditing && id) {
         const updated = await updateProject(Number(id), {
@@ -138,7 +148,7 @@ export default function ProjectForm() {
           department: formData.department,
           projectManager: formData.projectManager,
           type: formData.type,
-          milestone: formData.milestone,
+            milestone: formData.status === 'Terminé' ? 'CLOTURE' : formData.milestone,
           status: formData.status,
           plannedStartDate: new Date(formData.plannedStartDate).toISOString(),
           plannedEndDate: new Date(formData.plannedEndDate).toISOString(),
@@ -166,7 +176,7 @@ export default function ProjectForm() {
           department: formData.department,
           projectManager: formData.projectManager,
           type: formData.type,
-          milestone: formData.milestone,
+          milestone: formData.status === 'Terminé' ? 'CLOTURE' : formData.milestone,
           status: formData.status,
           plannedStartDate: new Date(formData.plannedStartDate).toISOString(),
           plannedEndDate: new Date(formData.plannedEndDate).toISOString(),
@@ -286,7 +296,7 @@ export default function ProjectForm() {
             </div>
             <div className="space-y-2">
               <Label htmlFor="milestone">Jalon *</Label>
-              <Select value={formData.milestone} onValueChange={(value) => handleInputChange('milestone', value)}>
+              <Select value={formData.milestone} onValueChange={(value) => handleInputChange('milestone', value)} disabled={formData.status === 'Terminé'}>
                 <SelectTrigger>
                   <SelectValue placeholder="Sélectionner un jalon" />
                 </SelectTrigger>
@@ -296,6 +306,9 @@ export default function ProjectForm() {
                   ))}
                 </SelectContent>
               </Select>
+              {formData.status === 'Terminé' && (
+                <div className="text-xs text-muted-foreground mt-1">Le jalon est automatiquement défini sur "CLOTURE" pour les projets terminés.</div>
+              )}
             </div>
             <div className="space-y-2">
               <Label htmlFor="status">Statut</Label>
@@ -343,13 +356,17 @@ export default function ProjectForm() {
                 />
               </div>
               <div className="space-y-2">
-                <Label htmlFor="actualEndDate">Date de Fin Réelle</Label>
+                <Label htmlFor="actualEndDate">Date de Fin Réelle{formData.status === 'Terminé' ? ' *' : ''}</Label>
                 <Input
                   id="actualEndDate"
                   type="date"
                   value={formData.actualEndDate}
                   onChange={(e) => handleInputChange('actualEndDate', e.target.value)}
+                  required={formData.status === 'Terminé'}
                 />
+                {formData.status === 'Terminé' && !formData.actualEndDate && (
+                  <div className="text-xs text-destructive mt-1">La date de fin réelle est obligatoire pour un projet terminé.</div>
+                )}
               </div>
             </div>
             <div className="flex justify-end gap-4">

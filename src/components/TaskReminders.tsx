@@ -41,6 +41,22 @@ export default function TaskReminders({ taskId }: { taskId: number | string }) {
     }
   };
 
+  const addQuick = async (offsetDays: number) => {
+    try {
+      const d = new Date();
+      d.setDate(d.getDate() + offsetDays);
+      const yyyy = d.getFullYear();
+      const mm = String(d.getMonth() + 1).padStart(2, '0');
+      const dd = String(d.getDate()).padStart(2, '0');
+      const dateStr = `${yyyy}-${mm}-${dd}`;
+      const { error } = await supabase.from('reminders').insert([{ task_id: taskId, reminder_date: dateStr, note: '' }]);
+      if (error) throw error;
+      fetchReminders();
+    } catch (e) {
+      console.error(e);
+    }
+  };
+
   const handleDelete = async (id: number) => {
     if (!confirm('Supprimer cette relance ?')) return;
     try {
@@ -56,9 +72,15 @@ export default function TaskReminders({ taskId }: { taskId: number | string }) {
     <div className="mt-3 p-3 border rounded">
       <div className="flex items-center justify-between mb-2">
         <h5 className="text-sm font-medium">Relances ({items.length})</h5>
-        <div>
-          <button className="text-sm text-primary underline mr-2" onClick={() => fetchReminders()} disabled={loading}>Rafraîchir</button>
-          <button className="text-sm btn btn-ghost" onClick={() => setShowForm(s => !s)}>{showForm ? 'Annuler' : 'Ajouter une relance'}</button>
+        <div className="flex items-center gap-2">
+          <button className="text-xs text-primary underline" onClick={() => fetchReminders()} disabled={loading}>Rafraîchir</button>
+          <span className="text-xs text-muted-foreground">|</span>
+          <button className="text-xs px-2 py-1 border rounded" onClick={() => addQuick(0)}>Aujourd'hui</button>
+          <button className="text-xs px-2 py-1 border rounded" onClick={() => addQuick(1)}>+1j</button>
+          <button className="text-xs px-2 py-1 border rounded" onClick={() => addQuick(7)}>+7j</button>
+          <button className="text-xs px-2 py-1 border rounded" onClick={() => addQuick(14)}>+14j</button>
+          <span className="text-xs text-muted-foreground">|</span>
+          <button className="text-xs text-primary underline" onClick={() => setShowForm(s => !s)}>{showForm ? 'Annuler' : 'Ajouter une relance'}</button>
         </div>
       </div>
 
