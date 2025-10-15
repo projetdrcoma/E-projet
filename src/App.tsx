@@ -2,8 +2,10 @@ import { Toaster } from "@/components/ui/toaster";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
+import React from 'react';
+import { BrowserRouter, Routes, Route, Navigate, useLocation, useNavigationType } from "react-router-dom";
 import Dashboard from "./pages/Dashboard";
+import OperationalDashboard from "./pages/OperationalDashboard";
 import Projects from "./pages/Projects";
 import EBList from "./pages/EBList";
 import EBForm from "./pages/EBForm";
@@ -20,12 +22,14 @@ import { AuthProvider } from './context/AuthContext';
 import Login from './pages/Login.tsx';
 import { useAuth } from './context/AuthContext';
 import { User as UserIcon } from 'lucide-react';
-import { useLocation } from 'react-router-dom';
+import { LoadingProvider, useLoading } from './context/LoadingContext';
+import RouteTransitionOverlay from './components/RouteTransitionOverlay';
 
 const queryClient = new QueryClient();
 
 function AdminRoute({ children }: { children: React.ReactNode }) {
-  const { user } = useAuth();
+  const { user, loading } = useAuth();
+  if (loading) return <div className="p-6 text-muted-foreground">Chargement…</div>;
   if (!user || user.role !== 'admin') {
     return <div className="p-6">Accès refusé. Veuillez vous connecter en tant qu'administrateur.</div>;
   }
@@ -33,7 +37,8 @@ function AdminRoute({ children }: { children: React.ReactNode }) {
 }
 
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
-  const { user } = useAuth();
+  const { user, loading } = useAuth();
+  if (loading) return <div className="p-6 text-muted-foreground">Chargement…</div>;
   if (!user) {
     return <Navigate to="/login" replace />;
   }
@@ -42,6 +47,8 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
 
 function AppLayout() {
   const location = useLocation();
+  const navType = useNavigationType();
+  const { setRouteLoading } = useLoading();
   // ensure the browser tab title is correct at runtime
   if (typeof document !== 'undefined') document.title = 'E-projet';
   
@@ -54,6 +61,17 @@ function AppLayout() {
     );
   }
   const { user } = useAuth();
+
+  // Route transition spinner: set loading on navigation start, clear after route effect
+  React.useEffect(() => {
+    // for PUSH/REPLACE we consider it a new navigation that might fetch data
+    if (navType === 'PUSH' || navType === 'REPLACE') {
+      setRouteLoading(true);
+    }
+    // clear after a tick so page components can toggle their own loaders as needed
+    const id = window.setTimeout(() => setRouteLoading(false), 350);
+    return () => window.clearTimeout(id);
+  }, [location.pathname, navType, setRouteLoading]);
 
   return (
     <SidebarProvider>
@@ -70,8 +88,10 @@ function AppLayout() {
           </div>
         </header>
         <div className="flex flex-1 flex-col">
+          <RouteTransitionOverlay />
           <Routes>
             <Route path="/" element={<ProtectedRoute><Dashboard /></ProtectedRoute>} />
+            <Route path="/operational" element={<ProtectedRoute><OperationalDashboard /></ProtectedRoute>} />
             <Route path="/projects" element={<ProtectedRoute><Projects /></ProtectedRoute>} />
             <Route path="/projects/new" element={<ProtectedRoute><ProjectForm /></ProtectedRoute>} />
             <Route path="/projects/:id" element={<ProtectedRoute><ProjectDetail /></ProtectedRoute>} />
@@ -97,9 +117,11 @@ const App = () => (
       <Sonner />
       <BrowserRouter>
         <AuthProvider>
-          <div className="min-h-screen bg-background">
-            <AppLayout />
-          </div>
+          <LoadingProvider>
+            <div className="min-h-screen bg-background">
+              <AppLayout />
+            </div>
+          </LoadingProvider>
         </AuthProvider>
       </BrowserRouter>
     </TooltipProvider>

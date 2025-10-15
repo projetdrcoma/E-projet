@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { CenteredSpinner } from '@/components/ui/spinner';
 import { useApiProjects } from '../hooks/useApiProjects';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -159,15 +160,7 @@ export default function Projects() {
           </div>
 
           {loading ? (
-            <div className="text-center py-8">
-              <div className="inline-flex items-center gap-2">
-                <svg className="animate-spin h-5 w-5 text-blue-600" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
-                  <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
-                  <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"></path>
-                </svg>
-                <span>Chargement des projets...</span>
-              </div>
-            </div>
+            <CenteredSpinner label="Chargement des projets..." />
           ) : filteredProjects.length === 0 ? (
             <div className="text-center py-8">
               <p className="text-muted-foreground mb-4">Aucun projet trouvé</p>

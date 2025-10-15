@@ -10,8 +10,11 @@ import { persistMinActualStartDate } from '../lib/projectUtils';
 
 export default function DbImport() {
   const { projects } = useApiProjects();
-  const [entityType, setEntityType] = useState<'tasks' | 'projects' | 'ebs'>('tasks');
+  const [entityType, setEntityType] = useState<'tasks' | 'projects' | 'risks'>('tasks');
   const [projectId, setProjectId] = useState<string | null>(null);
+  // Filters for selecting project when importing tasks
+  const [managerFilter, setManagerFilter] = useState<string>('__all__');
+  const [departmentFilter, setDepartmentFilter] = useState<string>('__all__');
   const [file, setFile] = useState<File | null>(null);
   const [previewRows, setPreviewRows] = useState<any[] | null>(null);
   const [selectedRows, setSelectedRows] = useState<Record<number, boolean>>({});
@@ -21,8 +24,16 @@ export default function DbImport() {
   const [clearing, setClearing] = useState(false);
 
   useEffect(() => {
-    if ((entityType === 'tasks' || entityType === 'ebs') && projects && projects.length > 0) setProjectId(String(projects[0].id));
-  }, [projects]);
+    if ((entityType === 'tasks' || entityType === 'risks') && projects && projects.length > 0) {
+      // when filters are active, pick first filtered project
+      const filtered = projects.filter(p =>
+        (managerFilter === '__all__' || String(p.projectManager) === managerFilter) &&
+        (departmentFilter === '__all__' || String(p.department) === departmentFilter)
+      );
+      const first = (filtered.length > 0 ? filtered[0] : projects[0]);
+      setProjectId(String(first.id));
+    }
+  }, [projects, entityType, managerFilter, departmentFilter]);
 
   // helpers to parse dates (accept dd/mm/yyyy) and percentages (e.g. '60%' or 0.6)
   const parseDate = (val: any) => {
@@ -116,25 +127,18 @@ export default function DbImport() {
             return { ...mapped, __errors: errors };
           }
 
-          if (entityType === 'ebs') {
+          if (entityType === 'risks') {
             const mapped = {
               __rowIndex: idx,
-              name: r.name || r.Name || '',
+              title: r.title || r.Title || r.name || r.Name || '',
               description: r.description || r.Description || '',
-              department: r.department || r.Department || '',
-              requester: r.requester || r.Requester || '',
-              objective: r.objective || r.Objective || '',
-              impacted_tool: r.impacted_tool || r.impactedTool || r.ImpactedTool || '',
-              impact_if_not_treated: r.impact_if_not_treated || r.impactIfNotTreated || r.ImpactIfNotTreated || '',
-              request_type: r.requestType || r.request_type || r.RequestType || 'Evolution',
-              status: r.status || r.Status || 'Soumise',
-              validator_name: r.validatorName || r.validator_name || '',
-              validator_role: r.validatorRole || r.validator_role || '',
-              validation_date: parseDate(r.validationDate || r.validation_date || r.ValidationDate),
-              project_id: r.projectId || r.project_id || null,
+              status: r.status || r.Status || 'Ouvert',
+              criticality: r.criticality || r.Criticality || 'Moyenne',
+              date_identified: parseDate(r.dateIdentified || r.date_identified || r.DateIdentified),
+              project_id: r.projectId || r.project_id || (projectId ? Number(projectId) : null),
             } as any;
             const errors: string[] = [];
-            if (!mapped.name || String(mapped.name).trim().length === 0) errors.push('name requis');
+            if (!mapped.title || String(mapped.title).trim().length === 0) errors.push('title requis');
             return { ...mapped, __errors: errors };
           }
 
@@ -184,10 +188,14 @@ export default function DbImport() {
         headers = ['name','description','phase','progress','dueDate','assignee','actualStartDate','actualEndDate'];
         // example dates in dd/mm/yyyy
         exampleRow = ['Example task','Une description','dev','0','31/12/2025','alice@example.com','',''];
-      } else {
+      } else if (entityType === 'projects') {
         headers = ['name','description','department','projectManager','type','milestone','status','plannedStartDate','plannedEndDate','actualStartDate','actualEndDate'];
         // example dates in dd/mm/yyyy
         exampleRow = ['Example project','Une description','SERVICE CLIENTS','Mamy Hery','TTM','PLANIFICATION DU PROJET (T-1/T0)','En cours','01/10/2025','31/12/2025','',''];
+      } else {
+        // fallback no-op (risks handled by separate function)
+        headers = [];
+        exampleRow = [];
       }
       const aoa = [headers, exampleRow];
       const ws = XLSX.utils.aoa_to_sheet(aoa);
@@ -200,7 +208,7 @@ export default function DbImport() {
 
       const a = document.createElement('a');
       a.href = url;
-  a.download = entityType === 'tasks' ? 'phase-glide-template-tasks.xlsx' : 'phase-glide-template-projects.xlsx';
+      a.download = entityType === 'tasks' ? 'phase-glide-template-tasks.xlsx' : 'phase-glide-template-projects.xlsx';
       document.body.appendChild(a);
       a.click();
       a.remove();
@@ -210,7 +218,32 @@ export default function DbImport() {
     } catch (err) {
       // fallback message
       setMessage('Impossible de générer le template côté client.');
-      console.error('downloadTemplate error', err);
+    }
+  };
+
+  // Dedicated template generator for risks
+  const downloadTemplateRisk = async () => {
+    try {
+      setMessage('Génération du template Risques...');
+      const headers = ['title','description','status','criticality','dateIdentified','projectId'];
+      const example = ['Panne critique','Impact majeur sur la production','Ouvert','Critique','01/10/2025',''];
+      const aoa = [headers, example];
+      const ws = XLSX.utils.aoa_to_sheet(aoa);
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, 'template');
+      const wbout = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+      const blob = new Blob([wbout], { type: 'application/octet-stream' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'phase-glide-template-risks.xlsx';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      setMessage('Template Risques généré.');
+    } catch (e) {
+      setMessage('Impossible de générer le template Risques');
     }
   };
 
@@ -219,10 +252,10 @@ export default function DbImport() {
       setMessage('Aucun fichier sélectionné.');
       return;
     }
-      if (entityType === 'tasks' && !projectId) {
-        setMessage("Sélectionnez d'abord un projet.");
-        return;
-      }
+    if (entityType === 'tasks' && !projectId) {
+      setMessage("Sélectionnez d'abord un projet.");
+      return;
+    }
 
     setUploading(true);
     setMessage('Lecture du fichier...');
@@ -232,8 +265,8 @@ export default function DbImport() {
       const sheetName = workbook.SheetNames[0];
       const sheet = workbook.Sheets[sheetName];
 
-      // Parse rows; cellDates:true to get Date objects for date cells
-  const rows: any[] = XLSX.utils.sheet_to_json(sheet, { defval: '', header: 0, raw: false });
+    // Parse rows; use raw:false for consistent strings
+    const rows: any[] = XLSX.utils.sheet_to_json(sheet, { defval: '', header: 0, raw: false });
       if (!rows || rows.length === 0) {
         setMessage('Le fichier ne contient aucune ligne.');
         setUploading(false);
@@ -269,20 +302,14 @@ export default function DbImport() {
             actual_start_date: r.actual_start_date || null,
             actual_end_date: r.actual_end_date || null,
           }));
-        } else if (entityType === 'ebs') {
+        } else if (entityType === 'risks') {
           toInsert = previewRows.filter(r => selectedRows[r.__rowIndex]).map(r => ({
-            department: r.department || null,
-            requester: r.requester || null,
+            title: r.title,
             description: r.description || null,
-            objective: r.objective || null,
-            impacted_tool: r.impacted_tool || r.impactedTool || null,
-            impact_if_not_treated: r.impact_if_not_treated || r.impactIfNotTreated || null,
-            request_type: r.request_type || r.requestType || 'Evolution',
-            status: r.status || 'Soumise',
-            validator_name: r.validator_name || r.validatorName || null,
-            validator_role: r.validator_role || r.validatorRole || null,
-            validation_date: r.validation_date || r.validationDate || null,
-            project_id: r.project_id || r.projectId || null,
+            status: r.status || 'Ouvert',
+            criticality: r.criticality || 'Moyenne',
+            date_identified: r.date_identified || null,
+            project_id: r.project_id || (projectId ? Number(projectId) : null),
           }));
         }
       } else {
@@ -300,7 +327,7 @@ export default function DbImport() {
             project_id: Number(projectId),
           })).filter((row: any) => row.name && row.name.length > 0);
           toInsert = mapped;
-        } else {
+        } else if (entityType === 'projects') {
           const mapped = rows.map((r: any) => ({
             name: r.name || r.Name || '',
             description: r.description || r.Description || '',
@@ -314,6 +341,16 @@ export default function DbImport() {
             actual_start_date: parseDate(r.actualStartDate || r.actual_start_date || r.ActualStartDate),
             actual_end_date: parseDate(r.actualEndDate || r.actual_end_date || r.ActualEndDate),
           })).filter((row: any) => row.name && row.name.length > 0);
+          toInsert = mapped;
+        } else if (entityType === 'risks') {
+          const mapped = rows.map((r: any) => ({
+            title: r.title || r.Title || r.name || r.Name || '',
+            description: r.description || r.Description || '',
+            status: r.status || r.Status || 'Ouvert',
+            criticality: r.criticality || r.Criticality || 'Moyenne',
+            date_identified: parseDate(r.dateIdentified || r.date_identified || r.DateIdentified),
+            project_id: r.projectId || r.project_id || (projectId ? Number(projectId) : null),
+          })).filter((row: any) => row.title && String(row.title).length > 0);
           toInsert = mapped;
         }
       }
@@ -331,8 +368,8 @@ export default function DbImport() {
         ({ data: inserted, error } = await supabase.from('tasks').insert(toInsert).select());
       } else if (entityType === 'projects') {
         ({ data: inserted, error } = await supabase.from('projects').insert(toInsert).select());
-      } else if (entityType === 'ebs') {
-        ({ data: inserted, error } = await supabase.from('ebs').insert(toInsert).select());
+      } else if (entityType === 'risks') {
+        ({ data: inserted, error } = await supabase.from('risks').insert(toInsert).select());
       }
       if (error) {
         console.error('Import error', error);
@@ -561,6 +598,86 @@ export default function DbImport() {
     }
   };
 
+  const clearRisks = async () => {
+    const ok = window.confirm('Confirmez-vous la suppression de tous les risques ? Cette action est irréversible.');
+    if (!ok) return;
+    try {
+      setClearing(true);
+      setMessage('Suppression des risques en cours...');
+      const { data, error } = await supabase.from('risks').delete().select();
+      if (error) {
+        console.error('Clear risks error', error);
+        setMessage(`Erreur lors de la suppression: ${error.message}`);
+        setResult({ error });
+        return;
+      }
+      setResult({ deletedCount: (data || []).length, deleted: data });
+      setMessage(`Suppression réussie: ${(data || []).length} risques supprimés.`);
+    } catch (e:any) {
+      console.error('clearRisks failed', e);
+      setMessage(`Erreur lors de la suppression: ${e?.message || String(e)}`);
+      setResult({ error: String(e) });
+    } finally {
+      setClearing(false);
+    }
+  };
+
+  // Danger zone: clear all data across all tables
+  const clearAllData = async () => {
+    const ok = window.confirm('ATTENTION: Cela va supprimer TOUTES les données (toutes les tables). Êtes-vous sûr ?');
+    if (!ok) return;
+    const ok2 = window.confirm('Dernière confirmation: cette action est IRRÉVERSIBLE. Confirmez la suppression de toutes les données.');
+    if (!ok2) return;
+
+    try {
+      setClearing(true);
+      setMessage('Réinitialisation complète en cours...');
+
+      // Delete in dependency-safe order (children -> parents)
+      // Adjust order if your schema differs
+      const tablesInOrder = [
+        'reminders',
+        'task_delays',
+        'subtasks',
+        'slippages',
+        'tasks',
+        'risks',
+        'ebs',
+        'projects',
+      ];
+
+      let totalDeleted = 0;
+      for (const t of tablesInOrder) {
+        try {
+          const { data, error } = await supabase.from(t).delete().neq('id', -1).select();
+          if (error) {
+            console.warn(`Suppression ignorée pour ${t}:`, error.message);
+            continue;
+          }
+          totalDeleted += (data || []).length;
+        } catch (e:any) {
+          console.warn(`Erreur pendant la suppression de ${t}:`, e?.message || String(e));
+        }
+      }
+
+      setPreviewRows(null);
+      setSelectedRows({});
+      setFile(null);
+      setResult(null);
+      setMessage(`Réinitialisation terminée. Lignes supprimées: ${totalDeleted}.`);
+
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('projects:cleared', { detail: {} }));
+        window.dispatchEvent(new CustomEvent('task:updated', { detail: { projectId: null } }));
+      }
+    } catch (e:any) {
+      console.error('clearAllData failed', e);
+      setMessage(`Erreur lors de la réinitialisation: ${e?.message || String(e)}`);
+    } finally {
+      setClearing(false);
+    }
+  };
+
   return (
     <div className="w-full max-w-4xl mx-auto p-4 md:p-6">
       <h1 className="text-2xl font-bold mb-4">Import Massif</h1>
@@ -569,31 +686,66 @@ export default function DbImport() {
         <div className="flex gap-2 mt-2">
           <Button variant={entityType === 'tasks' ? undefined : 'outline'} onClick={() => setEntityType('tasks')}>Tâches</Button>
           <Button variant={entityType === 'projects' ? undefined : 'outline'} onClick={() => setEntityType('projects')}>Projets</Button>
-          <Button variant={entityType === 'ebs' ? undefined : 'outline'} onClick={() => setEntityType('ebs')}>EB</Button>
+          <Button variant={entityType === 'risks' ? undefined : 'outline'} onClick={() => setEntityType('risks')}>Risques</Button>
         </div>
       </div>
-      <div className="grid grid-cols-2 gap-4 mb-4">
+      <div className="mb-4">
         {entityType === 'tasks' && (
           <div>
             <Label>Projet</Label>
-            <Select value={projectId ?? ''} onValueChange={(v) => setProjectId(v || null)}>
-              <SelectTrigger>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {projects.map(p => (
-                  <SelectItem key={p.id} value={String(p.id)}>{p.name}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-2 mb-2 mt-2">
+              <div>
+                <Label className="text-xs">Chef de projet</Label>
+                <Select value={managerFilter} onValueChange={setManagerFilter}>
+                  <SelectTrigger className="w-full">
+                    <SelectValue>{managerFilter === '__all__' ? 'Tous' : managerFilter}</SelectValue>
+                  </SelectTrigger>
+                  <SelectContent className="min-w-[280px]">
+                    <SelectItem value="__all__">Tous</SelectItem>
+                    {Array.from(new Set(projects.map(p => p.projectManager).filter(Boolean))).map(m => (
+                      <SelectItem key={String(m)} value={String(m)}>{String(m)}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div>
+                <Label className="text-xs">Département</Label>
+                <Select value={departmentFilter} onValueChange={setDepartmentFilter}>
+                  <SelectTrigger className="w-full">
+                    <SelectValue>{departmentFilter === '__all__' ? 'Tous' : departmentFilter}</SelectValue>
+                  </SelectTrigger>
+                  <SelectContent className="min-w-[280px]">
+                    <SelectItem value="__all__">Tous</SelectItem>
+                    {Array.from(new Set(projects.map(p => p.department).filter(Boolean))).map(d => (
+                      <SelectItem key={String(d)} value={String(d)}>{String(d)}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="md:col-span-2">
+                <Label className="text-xs">Projet</Label>
+                <Select value={projectId ?? ''} onValueChange={(v) => setProjectId(v || null)}>
+                  <SelectTrigger className="w-full">
+                    <SelectValue placeholder="Sélectionnez un projet" className="truncate" />
+                  </SelectTrigger>
+                  <SelectContent className="min-w-[420px]">
+                    {projects
+                      .filter(p => (managerFilter === '__all__' || String(p.projectManager) === managerFilter) && (departmentFilter === '__all__' || String(p.department) === departmentFilter))
+                      .map(p => (
+                        <SelectItem key={p.id} value={String(p.id)}>{p.name}</SelectItem>
+                      ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
           </div>
         )}
-        <div>
+        <div className="mt-2">
           <Label>Template</Label>
-          <div className="flex gap-2">
-              <Button onClick={() => entityType === 'ebs' ? downloadTemplateEB() : downloadTemplate()}>
-                Télécharger le template XLSX
-              </Button>
+          <div className="flex gap-2 mt-2">
+            <Button onClick={() => entityType === 'risks' ? downloadTemplateRisk() : downloadTemplate()}>
+              Télécharger le template XLSX
+            </Button>
           </div>
         </div>
       </div>
@@ -689,17 +841,16 @@ export default function DbImport() {
               </table>
             )}
 
-            {entityType === 'ebs' && (
+            {entityType === 'risks' && (
               <table className="w-full text-sm">
                 <thead>
                   <tr>
                     <th className="p-1">#</th>
                     <th className="p-1">OK</th>
-                    <th className="p-1">Name</th>
-                    <th className="p-1">Department</th>
-                    <th className="p-1">Requester</th>
+                    <th className="p-1">Title</th>
+                    <th className="p-1">Criticality</th>
                     <th className="p-1">Status</th>
-                    <th className="p-1">Validation Date</th>
+                    <th className="p-1">Date Identified</th>
                     <th className="p-1">Project</th>
                     <th className="p-1">Errors</th>
                   </tr>
@@ -709,11 +860,10 @@ export default function DbImport() {
                     <tr key={r.__rowIndex} className={(r.__errors || []).length ? 'opacity-70' : ''}>
                       <td className="p-1 align-top">{r.__rowIndex + 1}</td>
                       <td className="p-1 align-top"><input type="checkbox" checked={!!selectedRows[r.__rowIndex]} onChange={(e) => setSelectedRows(prev => ({ ...prev, [r.__rowIndex]: e.target.checked }))} /></td>
-                      <td className="p-1 align-top">{r.name}</td>
-                      <td className="p-1 align-top">{r.department}</td>
-                      <td className="p-1 align-top">{r.requester}</td>
+                      <td className="p-1 align-top">{r.title}</td>
+                      <td className="p-1 align-top">{r.criticality}</td>
                       <td className="p-1 align-top">{r.status}</td>
-                      <td className="p-1 align-top">{formatDisplayDate(r.validation_date)}</td>
+                      <td className="p-1 align-top">{formatDisplayDate(r.date_identified)}</td>
                       <td className="p-1 align-top">{r.project_id}</td>
                       <td className="p-1 align-top text-xs text-red-600">{(r.__errors || []).join('; ')}</td>
                     </tr>
@@ -728,11 +878,18 @@ export default function DbImport() {
       <div className="flex gap-2">
         <Button onClick={upload} disabled={uploading}>{uploading ? 'Importation...' : 'Importer'}</Button>
         <Button variant="outline" onClick={() => { setFile(null); setMessage(''); setResult(null); }}>Réinitialiser</Button>
-        {entityType === 'tasks' ? (
+        {entityType === 'tasks' && (
           <Button variant="destructive" onClick={clearProjectTasks} disabled={clearing}>{clearing ? 'Suppression...' : 'Vider la table (tâches)'}</Button>
-        ) : (
+        )}
+        {entityType === 'projects' && (
           <Button variant="destructive" onClick={clearProjects} disabled={clearing}>{clearing ? 'Suppression...' : 'Vider la table (projets)'}</Button>
         )}
+        {entityType === 'risks' && (
+          <Button variant="destructive" onClick={clearRisks} disabled={clearing}>{clearing ? 'Suppression...' : 'Vider la table (risques)'}</Button>
+        )}
+        <Button variant="destructive" onClick={clearAllData} disabled={clearing}>
+          {clearing ? 'Réinitialisation...' : 'Réinitialiser toutes les données'}
+        </Button>
       </div>
 
       {/* Export existing tables to XLSX */}
@@ -752,7 +909,7 @@ export default function DbImport() {
         </div>
       </div>
 
-      {message && <div className="mt-4 text-sm text-muted-foreground">{message}</div>}
+  {message && <div className="mt-4 text-sm text-muted-foreground">{message}</div>}
       {result && (
         <div className="mt-4">
           <h3 className="font-semibold">Détails de l'import</h3>
@@ -761,10 +918,14 @@ export default function DbImport() {
       )}
 
       <div className="mt-6 text-sm text-muted-foreground">
-        {entityType === 'tasks' ? (
+        {entityType === 'tasks' && (
           <>Template attendu (tâches) : colonnes `name,description,phase,progress,dueDate,assignee,actualStartDate,actualEndDate` — format des dates : jj/mm/aaaa</>
-        ) : (
+        )}
+        {entityType === 'projects' && (
           <>Template attendu (projets) : colonnes `name,description,department,projectManager,type,milestone,status,plannedStartDate,plannedEndDate,actualStartDate,actualEndDate` — format des dates : jj/mm/aaaa</>
+        )}
+        {entityType === 'risks' && (
+          <>Template attendu (risques) : colonnes `title,description,status,criticality,dateIdentified,projectId` — format des dates : jj/mm/aaaa</>
         )}
       </div>
     </div>

@@ -3,6 +3,7 @@ import useLocalStorage from '@/hooks/useLocalStorage';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import supabase from '@/lib/supabase';
+import { CenteredSpinner } from '@/components/ui/spinner';
 import { useAuth } from '@/context/AuthContext';
 
 export default function Settings() {
@@ -97,12 +98,14 @@ function AdminUsers() {
 
   const add = async () => {
     if (!u.username || !u.password) return;
+    setLoading(true);
     await supabase.from('app_users').insert([{ username: u.username, password: u.password, role: u.role }]);
     setU({ username: '', password: '', role: 'user' });
     await load();
+    setLoading(false);
   };
-  const del = async (id: any) => { await supabase.from('app_users').delete().eq('id', id); await load(); };
-  const promote = async (id: any, role: string) => { await supabase.from('app_users').update({ role }).eq('id', id); await load(); };
+  const del = async (id: any) => { setLoading(true); await supabase.from('app_users').delete().eq('id', id); await load(); setLoading(false); };
+  const promote = async (id: any, role: string) => { setLoading(true); await supabase.from('app_users').update({ role }).eq('id', id); await load(); setLoading(false); };
 
   return (
     <Card className="mt-8">
@@ -123,6 +126,7 @@ function AdminUsers() {
             </div>
           </div>
           <div className="mt-4">
+            {loading && <CenteredSpinner label="Chargement des utilisateurs..." />}
             <table className="w-full text-sm">
               <thead>
                 <tr className="text-left">

@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useSearchParams, useNavigate, useLocation } from 'react-router-dom';
 import { useApiTasks } from '../hooks/useApiTasks';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -7,6 +7,7 @@ import { Badge } from '@/components/ui/badge';
 import { Progress } from '@/components/ui/progress';
 import { Plus, Edit, Trash2, CheckCircle, Circle } from 'lucide-react';
 import SubtaskList from './SubtaskList';
+import { CenteredSpinner } from '@/components/ui/spinner';
 import TaskReminders from './TaskReminders';
 
 import supabase from '../lib/supabase';
@@ -22,9 +23,10 @@ import { useToast } from '@/hooks/use-toast';
 
 interface TaskListProps {
   project: Project;
+  openTaskId?: string | null;
 }
 
-export function TaskList({ project }: TaskListProps) {
+export function TaskList({ project, openTaskId }: TaskListProps) {
   // Utility to get badge color by phase
   function getPhaseColor(phase: string) {
     switch (phase) {
@@ -143,6 +145,8 @@ export function TaskList({ project }: TaskListProps) {
   const [assigneeFilter, setAssigneeFilter] = useLocalStorage<string>('tasklist:assigneeFilter', 'all');
   const [phaseFilter, setPhaseFilter] = useLocalStorage<'all' | TaskPhase>('tasklist:phaseFilter', 'all');
   const [searchParams, setSearchParams] = useSearchParams();
+  const navigate = useNavigate();
+  const location = useLocation();
 
   const resetFilters = () => {
     setSearchText('');
@@ -234,6 +238,34 @@ export function TaskList({ project }: TaskListProps) {
     });
     setIsTaskDialogOpen(true);
   };
+
+  // If parent requested to open a specific task by id, open it when tasks are available
+  useEffect(() => {
+    if (!openTaskId) return;
+    if (!tasks || tasks.length === 0) return;
+    const found = tasks.find(t => String(t.id) === String(openTaskId));
+    if (found) {
+      // small delay to ensure state and rendering are stable
+      setTimeout(() => {
+        // expand and scroll the card into view
+        setExpandedTaskId(found.id as any);
+        const el = document.querySelector(`[data-task-id="${found.id}"]`);
+        if (el) {
+          (el as HTMLElement).scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+        // open the edit dialog
+        handleEditTask(found);
+        // remove openTask from URL to prevent reopening on refresh
+        try {
+          const url = new URL(window.location.href);
+          if (url.searchParams.has('openTask')) {
+            url.searchParams.delete('openTask');
+            window.history.replaceState({}, '', url.toString());
+          }
+        } catch {}
+      }, 50);
+    }
+  }, [openTaskId, tasks]);
 
   return (
     <div className="space-y-4">
@@ -385,7 +417,7 @@ export function TaskList({ project }: TaskListProps) {
         </Dialog>
       </div>
       {loading ? (
-        <div className="text-center py-8">Chargement des tâches...</div>
+        <CenteredSpinner label="Chargement des tâches..." />
       ) : tasks.length === 0 ? (
         <Card>
           <CardContent className="flex flex-col items-center justify-center py-12">
@@ -399,7 +431,7 @@ export function TaskList({ project }: TaskListProps) {
       ) : (
         <div className="space-y-4">
           {filteredTasks.map((task) => (
-            <Card key={task.id}>
+            <Card key={task.id} data-task-id={task.id}>
               <CardHeader>
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-3">

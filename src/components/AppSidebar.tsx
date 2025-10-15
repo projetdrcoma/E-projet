@@ -1,5 +1,5 @@
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { BarChart3, FolderOpen, Plus, FileText, Settings, LogOut, User, Database } from 'lucide-react';
+import { BarChart3, FolderOpen, Plus, FileText, Settings, LogOut, User, Database, Target } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import {
   Sidebar,
@@ -25,6 +25,11 @@ export function AppSidebar() {
       title: 'Tableau de bord',
       icon: BarChart3,
       path: '/',
+    },
+    {
+      title: 'Pilotage projet',
+      icon: Target,
+      path: '/operational',
     },
     {
       title: 'Projets',

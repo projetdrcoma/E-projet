@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useSupabaseEB } from '@/hooks/useSupabaseEB';
 import { EBStatus, EBRequestType } from '@/types/eb';
+import { CenteredSpinner } from '@/components/ui/spinner';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -73,7 +74,7 @@ export default function EBList() {
 
       <Card>
         <CardContent>
-          {loading && <div className="p-6 text-sm text-muted-foreground">Chargement…</div>}
+          {loading && <CenteredSpinner label="Chargement des EB..." />}
           {error && <div className="p-6 text-sm text-destructive">{error}</div>}
           {!loading && !error && (
             <div className="overflow-x-auto">

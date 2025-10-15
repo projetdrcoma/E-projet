@@ -13,7 +13,11 @@ if (!SUPABASE_URL || !SUPABASE_ANON_KEY) {
 let supabase: SupabaseClient;
 if (SUPABASE_URL && SUPABASE_ANON_KEY) {
   supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
-    auth: { persistSession: false },
+    auth: {
+      persistSession: true,
+      autoRefreshToken: true,
+      detectSessionInUrl: true,
+    },
   });
 } else {
   // Friendly runtime proxy that fails when someone actually tries to use Supabase without configuring env vars.

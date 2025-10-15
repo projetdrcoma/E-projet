@@ -1,7 +1,8 @@
-import { useState, useEffect } from 'react';
-import { useParams, useNavigate, Link } from 'react-router-dom';
+import { useState, useEffect, useRef } from 'react';
+import { useParams, useNavigate, Link, useSearchParams } from 'react-router-dom';
 import { useProjectDetails } from '../hooks/useProjectDetails';
 import { Button } from '@/components/ui/button';
+import { CenteredSpinner } from '@/components/ui/spinner';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Progress } from '@/components/ui/progress';
@@ -21,10 +22,17 @@ import useLocalStorage from '@/hooks/useLocalStorage';
 export default function ProjectDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const { details: project, loading, error, fetchDetails } = useProjectDetails(id);
   const [selectedSlippageId, setSelectedSlippageId] = useState<number | null>(null);
   // read configured weights early to avoid changing hook order between renders
   const [weights] = useLocalStorage('pg:phaseWeights', undefined as any);
+
+  // Tabs: go directly to "tasks" if an openTask param is present
+  const initialTab = (searchParams.get('openTask') ? 'tasks' : 'synthese');
+  const [tab, setTab] = useState<string>(initialTab);
+  // Capture initial openTask param once to avoid losing it when children update URL params
+  const openTaskIdRef = useRef<string | undefined>(searchParams.get('openTask') ?? undefined);
 
   // Use shared helpers to compute progress and time consumed
 
@@ -49,6 +57,14 @@ export default function ProjectDetail() {
     const tasks = project.tasks || [];
     return tasks.filter(task => isTaskOverdue(task)).length;
   };
+
+  if (loading) {
+    return (
+      <div className="p-4 md:p-6 w-full">
+        <CenteredSpinner label="Chargement du projet..." />
+      </div>
+    );
+  }
 
   if (!project) {
     return (
@@ -82,6 +98,8 @@ export default function ProjectDetail() {
     }
   };
 
+  
+
   return (
     <div className="p-4 md:p-6 w-full space-y-4 md:space-y-6">
       {/* En-tête */}
@@ -114,7 +132,7 @@ export default function ProjectDetail() {
         </div>
       </div>
       {/* Onglets pour les détails avec une Synthèse en premier */}
-      <Tabs defaultValue="synthese" className="w-full">
+  <Tabs value={tab} onValueChange={setTab} className="w-full">
           <TabsList className="grid w-full grid-cols-5">
           <TabsTrigger value="synthese">Synthèse</TabsTrigger>
           <TabsTrigger value="tasks">Tâches ({(project.tasks || []).length})</TabsTrigger>
@@ -227,7 +245,7 @@ export default function ProjectDetail() {
         </TabsContent>
 
         <TabsContent value="tasks">
-          <TaskList project={project} />
+          <TaskList project={project} openTaskId={openTaskIdRef.current} />
         </TabsContent>
 
         <TabsContent value="risks">

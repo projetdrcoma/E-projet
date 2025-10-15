@@ -71,3 +71,16 @@ Yes, you can!
 To connect a domain, navigate to Project > Settings > Domains and click Connect Domain.
 
 Read more here: [Setting up a custom domain](https://docs.lovable.dev/tips-tricks/custom-domain#step-by-step-guide)
+
+## Auth mode (No Supabase Auth / No RLS)
+
+This app can run without Supabase Auth. Authentication is handled on the frontend with a default admin account and a database table `public.app_users`:
+
+- Default credentials: admin / admin
+- Admins can create users, set passwords, and promote/demote roles from the Settings page.
+- To prepare your Supabase DB for this mode, run `supabase-no-auth.sql` in the SQL Editor. It will:
+	- Create `public.app_users` if missing and seed the admin user
+	- Disable RLS and drop policies on app tables
+	- Grant anon access (SELECT/INSERT/UPDATE/DELETE) to these tables
+
+Warning: Disabling RLS and granting anon is not safe for production.

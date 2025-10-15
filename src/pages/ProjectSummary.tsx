@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { CenteredSpinner } from '@/components/ui/spinner';
 import { useParams, useNavigate } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import useLocalStorage from '@/hooks/useLocalStorage';
@@ -79,8 +80,8 @@ export default function ProjectSummary() {
     alert('Export serveur non disponible car l\'API serveur locale a été supprimée. Utilisez "Export PDF (Client)" ou configurez une fonction serveur qui prend le HTML et renvoie un PDF.');
   };
 
-  if (loading) return <div>Chargement...</div>;
-  if (!summary) return <div>Aucune donnée</div>;
+  if (loading) return <CenteredSpinner label="Chargement du résumé..." />;
+  if (!summary) return <div className="p-6 text-sm text-muted-foreground">Aucune donnée</div>;
 
   // helpers to filter lists by date
   const inRange = (dateStr: any, f?: string, t?: string) => {
