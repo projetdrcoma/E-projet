@@ -1,6 +1,6 @@
-import { FormEvent, useMemo, useState } from 'react';
+import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { Department } from '@/types/project';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useSupabaseEB } from '@/hooks/useSupabaseEB';
 import { EBRequestType } from '@/types/eb';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
@@ -27,16 +27,19 @@ const departments: Department[] = [
 
 export default function EBForm() {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const { createEB } = useSupabaseEB();
   const { projects } = useApiProjects();
   const [department, setDepartment] = useState('');
   const [requester, setRequester] = useState('');
+  const [title, setTitle] = useState('');
   const [requestType, setRequestType] = useState<EBRequestType>('Evolution');
   const [description, setDescription] = useState('');
   const [objective, setObjective] = useState('');
   const [impactedTool, setImpactedTool] = useState('');
   const [impactIfNotTreated, setImpactIfNotTreated] = useState('');
   const [projectId, setProjectId] = useState<string | number | null>(null);
+  const [lockedProjectId, setLockedProjectId] = useState<string | number | null>(null);
   const [submissionDate, setSubmissionDate] = useState<string>(() => new Date().toISOString().slice(0,10));
   const [projectFilter, setProjectFilter] = useState('');
 
@@ -49,7 +52,31 @@ export default function EBForm() {
 
   const onSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    await createEB({
+    // Helper pour normaliser un ID projet venant d'une string/number
+    const normalizeId = (val: string | number | null | undefined): number | null => {
+      if (val === null || val === undefined) return null;
+      const n = typeof val === 'number' ? val : Number(val);
+      if (!Number.isFinite(n) || Number.isNaN(n)) return null;
+      return n > 0 ? Math.trunc(n) : null; // n <= 0 est invalide
+    };
+
+    // Validation et debug du projectId avant envoi
+    const candidateId = requestType === 'Evolution' ? projectId : null;
+    const normalizedCandidate = normalizeId(candidateId);
+    const normalizedLocked = normalizeId(lockedProjectId);
+    const effectiveProjectId = normalizedCandidate ?? normalizedLocked ?? null;
+    console.log('[EBForm] onSubmit IDs', {
+      projectId,
+      lockedProjectId,
+      candidateId,
+      normalizedCandidate,
+      normalizedLocked,
+      effectiveProjectId,
+    });
+    
+    try {
+      await createEB({
+      title,
       department,
       requester,
       requestType,
@@ -58,11 +85,42 @@ export default function EBForm() {
       objective,
       impactedTool,
       impactIfNotTreated,
-      projectId: requestType === 'Evolution' ? (projectId ?? null) : null,
+      projectId: effectiveProjectId,
       submissionDate: new Date(submissionDate).toISOString(),
-    } as any);
-    navigate('/eb');
+      } as any);
+      navigate('/eb');
+    } catch (err:any) {
+      console.error('EBForm submit error', err);
+      alert('Erreur lors de la création de l\'EB: ' + (err?.message || String(err)));
+    }
   };
+
+  // Pré-remplissage via query params (depuis ProjectDetail)
+  useEffect(() => {
+    const qpPid = searchParams.get('projectId');
+    const qpDept = searchParams.get('department');
+    const qpType = searchParams.get('type');
+
+    if (qpDept && departments.includes(qpDept as Department)) {
+      setDepartment(qpDept as Department);
+    }
+    if (qpPid) {
+      const n = Number(qpPid);
+      const parsed: number | null = Number.isFinite(n) && !Number.isNaN(n) && n > 0 ? Math.trunc(n) : null;
+      if (parsed) {
+        setProjectId(parsed);
+        setLockedProjectId(parsed);
+      } else {
+        // Si l'ID est invalide (0, NaN, négatif), on ne verrouille pas
+        setProjectId(null);
+        setLockedProjectId(null);
+      }
+      // Si on rattache à un projet, le type doit être Evolution par défaut
+      setRequestType('Evolution');
+    } else if (qpType === 'Projet' || qpType === 'Evolution') {
+      setRequestType(qpType as EBRequestType);
+    }
+  }, [searchParams]);
 
   return (
     <div className="w-full max-w-3xl mx-auto p-4 md:p-6">
@@ -89,6 +147,10 @@ export default function EBForm() {
               <div>
                 <label className="text-sm">Demandeur</label>
                 <Input value={requester} onChange={e => setRequester(e.target.value)} required />
+              </div>
+              <div>
+                <label className="text-sm">Titre / Intitulé EB</label>
+                <Input value={title} onChange={e => setTitle(e.target.value)} placeholder="Titre succinct de l'EB" required />
               </div>
               <div>
                 <label className="text-sm">Type de demande</label>
@@ -129,6 +191,11 @@ export default function EBForm() {
             {requestType === 'Evolution' ? (
               <div className="space-y-2">
                 <label className="text-sm">Rattacher à un projet existant</label>
+                {lockedProjectId && (
+                  <div className="text-sm text-muted-foreground">
+                    EB rattaché au projet : {projects?.find(p => String(p.id) === String(lockedProjectId))?.name || `#${lockedProjectId}`}
+                  </div>
+                )}
                 <div className="flex items-center gap-2">
                   <Input
                     className="max-w-xs"

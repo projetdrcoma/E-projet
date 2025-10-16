@@ -67,6 +67,8 @@ export interface Project {
   actualStartDate?: string;
   actualEndDate?: string;
   ebReference?: string; // Référence EB si créé depuis un EB
+  // Programme parent
+  programId?: number | string | null;
   // Enriched fields returned by backend for dashboard convenience
   currentProgress?: number;
   timeConsumed?: number;
@@ -83,4 +85,20 @@ export interface ProjectProgress {
   date: string;
   progress: number;
   plannedProgress: number;
+}
+
+// Programme (projet mère)
+export interface Program {
+  id: number | string;
+  name: string;
+  code?: string | null;
+  description?: string | null;
+  startDate?: string | null;
+  endDate?: string | null;
+  createdAt?: string;
+  updatedAt?: string | null;
+  // Agrégats (depuis la vue view_program_progress)
+  projectsCount?: number;
+  totalTasks?: number;
+  programmeProgress?: number; // 0..100
 }

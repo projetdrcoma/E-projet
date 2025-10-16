@@ -8,7 +8,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { ArrowLeft, Save } from 'lucide-react';
-import { Project, Department, ProjectManager, ProjectType, Milestone, ProjectStatus } from '../types/project';
+import { Project, Department, ProjectManager, ProjectType, Milestone, ProjectStatus, Program } from '../types/project';
 import { camelizeKeys } from '../lib/utils';
 import { useToast } from '@/hooks/use-toast';
 
@@ -38,6 +38,7 @@ export default function ProjectForm() {
   const { addProject, updateProject, fetchProjects } = useApiProjects();
   const { toast } = useToast();
   const isEditing = Boolean(id);
+  const [programs, setPrograms] = useState<Program[]>([]);
 
   const [formData, setFormData] = useState({
     name: '',
@@ -52,6 +53,7 @@ export default function ProjectForm() {
     actualStartDate: '',
     actualEndDate: '',
     ebReference: '',
+    programId: null as number | string | null,
   });
 
   // Pré-remplir le formulaire en mode édition
@@ -79,6 +81,7 @@ export default function ProjectForm() {
               actualStartDate: fmt(proj.actualStartDate || proj.actual_start_date),
               actualEndDate: fmt(proj.actualEndDate || proj.actual_end_date),
               ebReference: proj.ebReference || proj.eb_reference || '',
+              programId: proj.programId ?? proj.program_id ?? null,
             });
           }
         } catch (e) {
@@ -88,9 +91,41 @@ export default function ProjectForm() {
     }
   }, [id, isEditing]);
 
+  // Charger la liste des Programmes pour le select
+  useEffect(() => {
+    (async () => {
+      try {
+        const supabase = (await import('../lib/supabase')).default;
+        // Tenter la vue d'agrégat si elle existe, sinon fallback sur la table programmes
+        const { data, error } = await supabase
+          .from('view_program_progress')
+          .select('*') as any;
+        if (!error && Array.isArray(data)) {
+          setPrograms(data.map((r:any)=>({
+            id: r.programme_id,
+            name: r.programme_name,
+            projectsCount: r.projects_count,
+            totalTasks: r.total_tasks,
+            programmeProgress: r.programme_progress,
+          })));
+          return;
+        }
+      } catch {}
+      try {
+        const supabase = (await import('../lib/supabase')).default;
+        const { data } = await supabase.from('programmes').select('*');
+        setPrograms((data||[]).map((r:any)=>({ id: r.id, name: r.name })) as any);
+      } catch {}
+    })();
+  }, []);
+
   // Pré-remplir depuis un EB si fromEb est présent
   useEffect(() => {
     const fromEb = search.get('fromEb');
+    const programId = search.get('programId');
+    if (programId) {
+      setFormData(prev => ({ ...prev, programId }));
+    }
     if (!fromEb) return;
     (async () => {
       try {
@@ -155,6 +190,7 @@ export default function ProjectForm() {
           actualStartDate: formData.actualStartDate ? new Date(formData.actualStartDate).toISOString() : undefined,
           actualEndDate: formData.actualEndDate ? new Date(formData.actualEndDate).toISOString() : undefined,
           ebReference: formData.ebReference || undefined,
+          programId: formData.programId ?? null,
         });
         if (!updated) {
           console.error('Project update failed', fetchProjects);
@@ -183,6 +219,7 @@ export default function ProjectForm() {
           actualStartDate: formData.actualStartDate ? new Date(formData.actualStartDate).toISOString() : undefined,
           actualEndDate: formData.actualEndDate ? new Date(formData.actualEndDate).toISOString() : undefined,
           ebReference: formData.ebReference || undefined,
+          programId: formData.programId ?? null,
         });
         if (!created) {
           console.error('Project create failed');
@@ -267,6 +304,22 @@ export default function ProjectForm() {
                 onChange={(e) => handleInputChange('ebReference', e.target.value)}
                 placeholder="Référence de l'Expression de Besoin (ex: EB-IT-2024-001)"
               />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="program">Programme</Label>
+              <Select value={formData.programId == null ? '__none__' : String(formData.programId)} onValueChange={(value) => handleInputChange('programId', value === '__none__' ? null : (isNaN(Number(value)) ? value : Number(value)) as any)}>
+                <SelectTrigger>
+                  <SelectValue placeholder="Sélectionner un programme (optionnel)" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="__none__">Aucun</SelectItem>
+                  {programs.map((p)=> (
+                    <SelectItem key={String(p.id)} value={String(p.id)}>
+                      {p.name}{typeof p.programmeProgress === 'number' ? ` — ${p.programmeProgress}%` : ''}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
             <div className="space-y-2">
               <Label htmlFor="projectManager">Chef de projet *</Label>

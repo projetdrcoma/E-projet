@@ -108,6 +108,7 @@ export default function EBDetail() {
       // Si type = Evolution, autoriser/attendre un projet existant; si type = Projet, on laisse vide (projet sera créé plus tard)
       const projectId = eb.requestType === 'Evolution' ? (eb.projectId ?? null) : null;
       const patch: any = {
+        title: eb.title,
         department: eb.department,
         requester: eb.requester,
         description: eb.description,
@@ -163,7 +164,7 @@ export default function EBDetail() {
       {eb && (
         <Card>
           <CardHeader>
-            <CardTitle>{eb.reference}</CardTitle>
+            <CardTitle>{eb.title ? `${eb.title} (${eb.reference})` : eb.reference}</CardTitle>
           </CardHeader>
           <CardContent>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -174,6 +175,10 @@ export default function EBDetail() {
               <div>
                 <label className="text-sm">Demandeur</label>
                 <Input value={eb.requester || ''} onChange={(e:any)=>handleChange('requester', e.target.value)} />
+              </div>
+              <div>
+                <label className="text-sm">Titre / Intitulé</label>
+                <Input value={eb.title || ''} onChange={(e:any)=>handleChange('title', e.target.value)} />
               </div>
               <div>
                 <label className="text-sm">Type</label>

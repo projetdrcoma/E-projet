@@ -3,6 +3,7 @@ export type EBStatus = 'Soumise' | 'Validée' | 'Rejetée' | 'Implémentée';
 
 export interface EB {
   id: string;
+  title?: string; // Intitulé / titre de l'EB
   reference: string; // EB-[DEPT]-[YYYY]-[NNN]
   department: string;
   requester: string;

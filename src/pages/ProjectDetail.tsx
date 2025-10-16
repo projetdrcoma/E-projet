@@ -82,6 +82,7 @@ export default function ProjectDetail() {
   const progress = computeProjectProgressWeighted(project, weights);
   const timeConsumed = computeTimeConsumed(project);
   const overdueTasks = getOverdueTasks(project);
+  const newEbLink = `/eb/new?projectId=${project.id}&department=${encodeURIComponent(project.department || '')}&type=Evolution`;
 
   const getStatusColor = (status: string) => {
     switch (status) {
@@ -253,6 +254,15 @@ export default function ProjectDetail() {
         </TabsContent>
 
         <TabsContent value="evolutions">
+          <div className="flex items-center justify-between mb-3">
+            <h3 className="text-lg font-semibold">EB rattaché au projet</h3>
+            <Link to={newEbLink}>
+              <Button>
+                <Plus className="h-4 w-4 mr-2" />
+                Nouveau EB
+              </Button>
+            </Link>
+          </div>
           <ProjectEBList projectId={project.id} />
         </TabsContent>
 

@@ -744,7 +744,7 @@ export default function Dashboard() {
       </Card>
       </div>
 
-      {/* EB and Risks section */}
+      {/* EB and Risks section: EB charts first, then Risks charts */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 md:gap-4">
         {/* EB par Statut */}
         <Card>
@@ -797,6 +797,39 @@ export default function Dashboard() {
               </DialogContent>
             </Dialog>
             )}
+          </CardContent>
+        </Card>
+
+        {/* EB - Evolution: Soumises vs Implémentées (moved up to be next to EB status) */}
+        <Card>
+          <CardHeader className="flex items-center justify-between">
+            <CardTitle>Évolution des EB (Soumises vs Implémentées)</CardTitle>
+            <div className="flex items-center gap-2">
+              <label className="text-sm">Début</label>
+              <input type="date" value={ebStartDate} onChange={(e:any) => setEbStartDate(e.target.value)} className="border rounded px-2 py-1 text-sm" />
+              <label className="text-sm">Fin</label>
+              <input type="date" value={ebEndDate} onChange={(e:any) => setEbEndDate(e.target.value)} className="border rounded px-2 py-1 text-sm" />
+              <select value={ebGranularity} onChange={(e:any) => setEbGranularity(e.target.value)} className="border rounded px-2 py-1 text-sm">
+                <option value="month">Par mois</option>
+                <option value="quarter">Par trimestre</option>
+                <option value="year">Par année</option>
+              </select>
+            </div>
+          </CardHeader>
+          <CardContent>
+            <div style={{ width: '100%', height: 260 }} className="md:h-[300px]">
+              <ResponsiveContainer>
+                <LineChart data={ebEvolutionByPeriod} margin={{ top: 20, right: 24, left: 10, bottom: 40 }}>
+                  <CartesianGrid strokeDasharray="3 3" />
+                  <XAxis dataKey="label" angle={-35} textAnchor="end" height={60} />
+                  <YAxis allowDecimals={false} />
+                  <Tooltip />
+                  <Legend />
+                  <Line type="monotone" dataKey="submitted" name="Soumises" stroke="#3b82f6" strokeWidth={2} dot={{ r: 3 }} />
+                  <Line type="monotone" dataKey="implemented" name="Implémentées" stroke="#16a34a" strokeWidth={2} dot={{ r: 3 }} />
+                </LineChart>
+              </ResponsiveContainer>
+            </div>
           </CardContent>
         </Card>
 
@@ -901,77 +934,7 @@ export default function Dashboard() {
             )}
           </CardContent>
         </Card>
-
         {/* Section déplacée: Top projets par risques Critiques (ouverts) -> Tableau de bord opérationnel */}
-      </div>
-
-      {/* Evolutions temporelles: risques et EB */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 md:gap-4 mt-4">
-        {/* Evolution Risques: ouverts vs clôturés */}
-        <Card>
-          <CardHeader className="flex items-center justify-between">
-            <CardTitle>Évolution des Risques (Ouverts vs Clôturés)</CardTitle>
-            <div className="flex items-center gap-2">
-              <label className="text-sm">Début</label>
-              <input type="date" value={riskStartDate} onChange={(e:any) => setRiskStartDate(e.target.value)} className="border rounded px-2 py-1 text-sm" />
-              <label className="text-sm">Fin</label>
-              <input type="date" value={riskEndDate} onChange={(e:any) => setRiskEndDate(e.target.value)} className="border rounded px-2 py-1 text-sm" />
-              <select value={riskGranularity} onChange={(e:any) => setRiskGranularity(e.target.value)} className="border rounded px-2 py-1 text-sm">
-                <option value="month">Par mois</option>
-                <option value="quarter">Par trimestre</option>
-                <option value="year">Par année</option>
-              </select>
-            </div>
-          </CardHeader>
-          <CardContent>
-            <div style={{ width: '100%', height: 260 }} className="md:h-[300px]">
-              <ResponsiveContainer>
-                <LineChart data={riskEvolutionByPeriod} margin={{ top: 20, right: 24, left: 10, bottom: 40 }}>
-                  <CartesianGrid strokeDasharray="3 3" />
-                  <XAxis dataKey="label" angle={-35} textAnchor="end" height={60} />
-                  <YAxis allowDecimals={false} />
-                  <Tooltip />
-                  <Legend />
-                  <Line type="monotone" dataKey="opened" name="Ouverts" stroke="#ef4444" strokeWidth={2} dot={{ r: 3 }} />
-                  <Line type="monotone" dataKey="closed" name="Clôturés" stroke="#10b981" strokeWidth={2} dot={{ r: 3 }} />
-                </LineChart>
-              </ResponsiveContainer>
-            </div>
-          </CardContent>
-        </Card>
-
-        {/* Evolution EB: soumises vs implémentées */}
-        <Card>
-          <CardHeader className="flex items-center justify-between">
-            <CardTitle>Évolution des EB (Soumises vs Implémentées)</CardTitle>
-            <div className="flex items-center gap-2">
-              <label className="text-sm">Début</label>
-              <input type="date" value={ebStartDate} onChange={(e:any) => setEbStartDate(e.target.value)} className="border rounded px-2 py-1 text-sm" />
-              <label className="text-sm">Fin</label>
-              <input type="date" value={ebEndDate} onChange={(e:any) => setEbEndDate(e.target.value)} className="border rounded px-2 py-1 text-sm" />
-              <select value={ebGranularity} onChange={(e:any) => setEbGranularity(e.target.value)} className="border rounded px-2 py-1 text-sm">
-                <option value="month">Par mois</option>
-                <option value="quarter">Par trimestre</option>
-                <option value="year">Par année</option>
-              </select>
-            </div>
-          </CardHeader>
-          <CardContent>
-            <div style={{ width: '100%', height: 260 }} className="md:h-[300px]">
-              <ResponsiveContainer>
-                <LineChart data={ebEvolutionByPeriod} margin={{ top: 20, right: 24, left: 10, bottom: 40 }}>
-                  <CartesianGrid strokeDasharray="3 3" />
-                  <XAxis dataKey="label" angle={-35} textAnchor="end" height={60} />
-                  <YAxis allowDecimals={false} />
-                  <Tooltip />
-                  <Legend />
-                  <Line type="monotone" dataKey="submitted" name="Soumises" stroke="#3b82f6" strokeWidth={2} dot={{ r: 3 }} />
-                  <Line type="monotone" dataKey="implemented" name="Implémentées" stroke="#16a34a" strokeWidth={2} dot={{ r: 3 }} />
-                </LineChart>
-              </ResponsiveContainer>
-            </div>
-          </CardContent>
-        </Card>
       </div>
 
       {/* No project table on dashboard; the Projects menu contains the list */}

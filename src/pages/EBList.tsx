@@ -82,6 +82,7 @@ export default function EBList() {
                 <thead>
                   <tr className="text-left border-b">
                     <th className="py-2 pr-2">Référence</th>
+                    <th className="py-2 pr-2">Titre</th>
                     <th className="py-2 pr-2">Département</th>
                     <th className="py-2 pr-2">Demandeur</th>
                     <th className="py-2 pr-2">Type</th>
@@ -94,6 +95,7 @@ export default function EBList() {
                   {filtered.map(eb => (
                     <tr key={eb.id} className="border-b hover:bg-muted/40">
                       <td className="py-2 pr-2 font-medium">{eb.reference}</td>
+                      <td className="py-2 pr-2">{eb.title ?? '-'}</td>
                       <td className="py-2 pr-2">{eb.department}</td>
                       <td className="py-2 pr-2">{eb.requester}</td>
                       <td className="py-2 pr-2">{eb.requestType}</td>

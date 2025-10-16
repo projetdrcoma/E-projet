@@ -11,6 +11,9 @@ import EBList from "./pages/EBList";
 import EBForm from "./pages/EBForm";
 import EBDetail from "./pages/EBDetail";
 import ProjectForm from "./pages/ProjectForm";
+import ProgramsList from "./pages/ProgramsList";
+import ProgramForm from "./pages/ProgramForm";
+import ProgramDetail from "./pages/ProgramDetail";
 import DbImport from "./pages/DbImport";
 import Settings from "./pages/Settings";
 import ProjectSummary from "./pages/ProjectSummary";
@@ -97,6 +100,10 @@ function AppLayout() {
             <Route path="/projects/:id" element={<ProtectedRoute><ProjectDetail /></ProtectedRoute>} />
             <Route path="/projects/:id/summary" element={<ProtectedRoute><ProjectSummary /></ProtectedRoute>} />
             <Route path="/projects/:id/edit" element={<ProtectedRoute><ProjectForm /></ProtectedRoute>} />
+            <Route path="/programs" element={<ProtectedRoute><ProgramsList /></ProtectedRoute>} />
+            <Route path="/programs/new" element={<ProtectedRoute><ProgramForm /></ProtectedRoute>} />
+            <Route path="/programs/:id" element={<ProtectedRoute><ProgramDetail /></ProtectedRoute>} />
+            <Route path="/programs/:id/edit" element={<ProtectedRoute><ProgramForm /></ProtectedRoute>} />
             <Route path="/eb" element={<ProtectedRoute><EBList /></ProtectedRoute>} />
             <Route path="/eb/new" element={<ProtectedRoute><EBForm /></ProtectedRoute>} />
             <Route path="/eb/:id" element={<ProtectedRoute><EBDetail /></ProtectedRoute>} />

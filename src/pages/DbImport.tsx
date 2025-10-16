@@ -15,6 +15,7 @@ export default function DbImport() {
   // Filters for selecting project when importing tasks
   const [managerFilter, setManagerFilter] = useState<string>('__all__');
   const [departmentFilter, setDepartmentFilter] = useState<string>('__all__');
+  const [projectSearch, setProjectSearch] = useState<string>('');
   const [file, setFile] = useState<File | null>(null);
   const [previewRows, setPreviewRows] = useState<any[] | null>(null);
   const [selectedRows, setSelectedRows] = useState<Record<number, boolean>>({});
@@ -24,6 +25,8 @@ export default function DbImport() {
   const [clearing, setClearing] = useState(false);
 
   useEffect(() => {
+    // reset project search when entity type changes
+    setProjectSearch('');
     if ((entityType === 'tasks' || entityType === 'risks') && projects && projects.length > 0) {
       // when filters are active, pick first filtered project
       const filtered = projects.filter(p =>
@@ -690,7 +693,7 @@ export default function DbImport() {
         </div>
       </div>
       <div className="mb-4">
-        {entityType === 'tasks' && (
+        {(entityType === 'tasks' || entityType === 'risks') && (
           <div>
             <Label>Projet</Label>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-2 mb-2 mt-2">
@@ -723,19 +726,25 @@ export default function DbImport() {
                 </Select>
               </div>
               <div className="md:col-span-2">
-                <Label className="text-xs">Projet</Label>
-                <Select value={projectId ?? ''} onValueChange={(v) => setProjectId(v || null)}>
-                  <SelectTrigger className="w-full">
-                    <SelectValue placeholder="Sélectionnez un projet" className="truncate" />
-                  </SelectTrigger>
-                  <SelectContent className="min-w-[420px]">
-                    {projects
-                      .filter(p => (managerFilter === '__all__' || String(p.projectManager) === managerFilter) && (departmentFilter === '__all__' || String(p.department) === departmentFilter))
-                      .map(p => (
-                        <SelectItem key={p.id} value={String(p.id)}>{p.name}</SelectItem>
-                      ))}
-                  </SelectContent>
-                </Select>
+                <Label className="text-xs">Projet (recherche)</Label>
+                <div className="border rounded">
+                  <div className="p-2">
+                    <Input placeholder="Rechercher un projet..." value={projectSearch} onChange={(e) => setProjectSearch(e.target.value)} />
+                  </div>
+                  <div className="max-h-48 overflow-auto">
+                    <div className="space-y-1 p-2">
+                      {projects
+                        .filter(p => (managerFilter === '__all__' || String(p.projectManager) === managerFilter) && (departmentFilter === '__all__' || String(p.department) === departmentFilter))
+                        .filter(p => !projectSearch || p.name.toLowerCase().includes(projectSearch.toLowerCase()) || String(p.id).includes(projectSearch))
+                        .map(p => (
+                          <div key={p.id} className={`p-2 rounded hover:bg-slate-100 cursor-pointer ${String(projectId) === String(p.id) ? 'bg-slate-100' : ''}`} onClick={() => setProjectId(String(p.id))}>
+                            <div className="font-medium">{p.name}</div>
+                            <div className="text-xs text-muted-foreground">{p.department} — Chef: {p.projectManager}</div>
+                          </div>
+                        ))}
+                    </div>
+                  </div>
+                </div>
               </div>
             </div>
           </div>

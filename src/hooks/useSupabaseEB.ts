@@ -24,7 +24,18 @@ export function useSupabaseEB() {
   };
 
   const createEB = async (payload: Partial<EB>) => {
+    // Normalize incoming projectId to a positive integer or null
+    const normalizeId = (val: any): number | null => {
+      if (val === null || val === undefined) return null;
+      const n = typeof val === 'number' ? val : Number(val);
+      if (!Number.isFinite(n) || Number.isNaN(n)) return null;
+      return n > 0 ? Math.trunc(n) : null;
+    };
+
+    const normalizedProjectId = normalizeId(payload.projectId as any);
+
     const toSend: any = {
+      title: payload.title,
       department: payload.department,
       requester: payload.requester,
       description: payload.description,
@@ -39,15 +50,62 @@ export function useSupabaseEB() {
       submission_date: (payload as any).submissionDate,
       rejection_date: (payload as any).rejectionDate,
       implementation_date: (payload as any).implementationDate,
-      project_id: payload.projectId ?? null,
+      project_id: normalizedProjectId,
     };
-    const { data, error } = await supabase
+    // Debug: log payload sent to Supabase
+    console.debug('[useSupabaseEB] createEB -> payload:', toSend);
+
+    // Validate project_id exists if provided (avoid FK violation)
+    if (toSend.project_id !== null && toSend.project_id !== undefined) {
+      try {
+        const { data: existingProject, error: checkError } = await supabase
+          .from('projects')
+          .select('id')
+          .eq('id', toSend.project_id)
+          .maybeSingle();
+        
+        if (checkError) {
+          console.error('[useSupabaseEB] Error checking project existence:', checkError);
+          throw new Error(`Erreur lors de la vérification du projet: ${checkError.message}`);
+        }
+        
+        if (!existingProject) {
+          throw new Error(`Le projet avec l'ID ${toSend.project_id} n'existe pas. Veuillez sélectionner un projet valide.`);
+        }
+        
+        console.debug('[useSupabaseEB] Project validation OK, project exists:', existingProject);
+      } catch (err: any) {
+        console.error('[useSupabaseEB] Project validation failed:', err);
+        throw err;
+      }
+    }
+
+    // Insert first without requesting the related project in the same call.
+    const { data: insertData, error: insertError } = await supabase
       .from('ebs')
-      .insert(toSend)
-      .select('*, project:projects(id,name)')
+      .insert([toSend])
+      .select()
       .single();
-    if (error) throw error;
-    const normalized = camelizeKeys<any>(data);
+
+    console.debug('[useSupabaseEB] createEB <- insert response:', { insertData, insertError });
+    if (insertError) {
+      console.error('[useSupabaseEB] createEB insert error', insertError);
+      console.debug('Error details:', (insertError as any).details, (insertError as any).hint);
+      throw insertError;
+    }
+
+    // If a project_id was provided, fetch the project separately (avoid cross-table select during insert)
+    let projectRelation: any = null;
+    try {
+      if (insertData && insertData.project_id) {
+        const { data: proj } = await supabase.from('projects').select('id, name').eq('id', insertData.project_id).maybeSingle();
+        projectRelation = proj || null;
+      }
+    } catch (e) {
+      console.warn('Could not fetch related project after insert:', e);
+    }
+
+    const normalized = camelizeKeys<any>({ ...insertData, project: projectRelation });
     setItems(prev => [
       { ...normalized, project: normalized.project ? { id: normalized.project.id, name: normalized.project.name } : null },
       ...prev,
@@ -57,6 +115,7 @@ export function useSupabaseEB() {
 
   const updateEB = async (id: string, patch: any) => {
     const toSend: any = {
+      title: patch.title || patch.title,
       department: patch.department,
       requester: patch.requester,
       description: patch.description,
@@ -74,13 +133,23 @@ export function useSupabaseEB() {
       project_id: patch.project_id !== undefined ? patch.project_id : (patch.projectId ?? null),
       updated_at: new Date().toISOString(),
     };
+    // Debug: log patch sent to Supabase
+    console.debug('[useSupabaseEB] updateEB -> id:', id, 'patch:', toSend);
+
     const { data, error } = await supabase
       .from('ebs')
       .update(toSend)
       .eq('id', id)
       .select('*, project:projects(id,name)')
       .single();
-    if (error) throw error;
+
+    // Debug: log server response
+    console.debug('[useSupabaseEB] updateEB <- response:', { data, error });
+
+    if (error) {
+      console.error('[useSupabaseEB] updateEB error', error);
+      throw error;
+    }
     const normalized = camelizeKeys<any>(data);
     setItems(prev => prev.map(it => it.id === id ? ({ ...normalized, project: normalized.project ? { id: normalized.project.id, name: normalized.project.name } : null }) : it) as EB[]);
     return normalized as EB;

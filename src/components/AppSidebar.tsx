@@ -1,5 +1,5 @@
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { BarChart3, FolderOpen, Plus, FileText, Settings, LogOut, User, Database, Target } from 'lucide-react';
+import { BarChart3, FolderOpen, Plus, FileText, Settings, LogOut, User, Database, Target, Layers } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import {
   Sidebar,
@@ -35,6 +35,11 @@ export function AppSidebar() {
       title: 'Projets',
       icon: FolderOpen,
       path: '/projects',
+    },
+    {
+      title: 'Programmes',
+      icon: Layers,
+      path: '/programs',
     },
     {
       title: 'EB',

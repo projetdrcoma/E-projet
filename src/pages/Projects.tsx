@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useState, useEffect } from 'react';
 import { CenteredSpinner } from '@/components/ui/spinner';
 import { useApiProjects } from '../hooks/useApiProjects';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -9,6 +9,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { Link } from 'react-router-dom';
 import { Eye } from 'lucide-react';
 import { computeProjectProgressWeighted, computeTimeConsumed, getOverdueTasks } from '@/lib/projectUtils';
+import supabase from '../lib/supabase';
 import { Input } from '@/components/ui/input';
 import { Select, SelectTrigger, SelectContent, SelectItem, SelectValue } from '@/components/ui/select';
 import useLocalStorage from '@/hooks/useLocalStorage';
@@ -22,6 +23,22 @@ export default function Projects() {
   const [filterDepartment, setFilterDepartment] = useLocalStorage<string>('projects.filterDepartment', '');
   const [filterStatus, setFilterStatus] = useLocalStorage<string>('projects.filterStatus', '');
   const [filterType, setFilterType] = useLocalStorage<string>('projects.filterType', '');
+  const [programsMap, setProgramsMap] = useState<Record<string, string>>({});
+
+  useEffect(() => {
+    (async () => {
+      try {
+        const { data } = await supabase.from('programmes').select('id, name');
+        if (Array.isArray(data)) {
+          const map: Record<string, string> = {};
+          data.forEach((p:any) => { if (p?.id) map[String(p.id)] = p.name; });
+          setProgramsMap(map);
+        }
+      } catch (e) {
+        // ignore silently
+      }
+    })();
+  }, []);
 
   // Client-side pagination
   const [page, setPage] = useLocalStorage<number>('projects.page', 1);
@@ -197,7 +214,12 @@ export default function Projects() {
 
                   return (
                     <TableRow key={project.id}>
-                      <TableCell className="font-medium break-words md:max-w-[260px] max-w-[220px] min-w-0">{project.name}</TableCell>
+                      <TableCell className="font-medium break-words md:max-w-[260px] max-w-[220px] min-w-0">
+                        <div className="truncate">{project.name}</div>
+                        {project.programId && programsMap[String(project.programId)] && (
+                          <div className="text-xs text-muted-foreground truncate">Programme: {programsMap[String(project.programId)]}</div>
+                        )}
+                      </TableCell>
                       <TableCell className="max-w-[120px] min-w-0">
                         <Badge className={`${getDepartmentColor(project.department)} text-xs px-2 py-1 truncate inline-block max-w-full overflow-hidden`}>
                           <span className="truncate block">{project.department}</span>
