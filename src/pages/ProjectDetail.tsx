@@ -106,7 +106,7 @@ export default function ProjectDetail() {
       {/* En-tête */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
         <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4 w-full sm:w-auto">
-          <Button variant="ghost" onClick={() => navigate('/')} size="sm">
+          <Button variant="ghost" onClick={() => navigate('/projects')} size="sm">
             <ArrowLeft className="h-4 w-4 mr-2" />
             Retour
           </Button>

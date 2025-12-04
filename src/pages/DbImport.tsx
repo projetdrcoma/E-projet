@@ -6,7 +6,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import * as XLSX from 'xlsx';
 import supabase from '../lib/supabase';
-import { persistMinActualStartDate } from '../lib/projectUtils';
+import { persistMinActualStartDate, computeProjectProgressWeighted, computeTimeConsumed, computeDelayDays } from '../lib/projectUtils';
 
 export default function DbImport() {
   const { projects } = useApiProjects();
@@ -441,26 +441,57 @@ export default function DbImport() {
   const exportTable = async (tableName: string) => {
     try {
       setMessage(`Export ${tableName} en cours...`);
-      const { data: rows, error } = await supabase.from(tableName).select('*');
+      let rows: any[] | null = null;
+      let error: any = null;
+      if (tableName === 'projects') {
+        ({ data: rows, error } = await supabase.from('projects').select('*, tasks(*), slippages(*)'));
+      } else if (tableName === 'tasks') {
+        ({ data: rows, error } = await supabase.from('tasks').select('*'));
+      } else {
+        ({ data: rows, error } = await supabase.from(tableName).select('*'));
+      }
       if (error) throw error;
       if (!rows || rows.length === 0) {
         setMessage(`Aucune donnée dans la table ${tableName}`);
         return;
       }
 
-      // Ensure consistent column order by using keys from first row
-      const first = rows[0] as Record<string, any>;
-      const headers = Object.keys(first);
+      // For projects, append computed KPI columns
+      let headers: string[];
+      if (tableName === 'projects') {
+        const computedCols = ['taux_avancement_pct','delai_consomme_pct','duree_retard_j'];
+        const first = rows[0] as Record<string, any>;
+        headers = [...Object.keys(first), ...computedCols];
+      } else if (tableName === 'tasks') {
+        const first = rows[0] as Record<string, any>;
+        headers = [...Object.keys(first), 'statut_deduit'];
+      } else {
+        const first = rows[0] as Record<string, any>;
+        headers = Object.keys(first);
+      }
 
       // Convert rows to plain values and normalize Dates
       const aoa: any[] = [];
       aoa.push(headers);
       rows.forEach((r: any) => {
+        let augmented = r;
+        if (tableName === 'projects') {
+          // Try to load configured weights from localStorage (optional); fallback to defaults inside helper
+          let weights: any = undefined;
+          try { weights = JSON.parse(localStorage.getItem('pg:phaseWeights') || 'null') || undefined; } catch {}
+          const progress = Math.max(0, Math.min(100, Math.round(computeProjectProgressWeighted(augmented, weights) || 0)));
+          const timeConsumed = Math.max(0, Math.min(100, Math.round(computeTimeConsumed(augmented) || 0)));
+          const delayDays = Math.max(0, Math.floor(computeDelayDays(augmented) || 0));
+          augmented = { ...r, taux_avancement_pct: progress, delai_consomme_pct: timeConsumed, duree_retard_j: delayDays };
+        } else if (tableName === 'tasks') {
+          const p = Number(r.progress ?? 0);
+          const statut = p >= 100 ? 'Terminé' : (p > 0 ? 'En cours' : 'Non commencé');
+          augmented = { ...r, statut_deduit: statut };
+        }
         const row = headers.map(h => {
-          const v = r[h];
+          const v = (augmented as any)[h];
           if (v === null || v === undefined) return '';
           if (v instanceof Date) return v.toISOString();
-          // supabase may return timestamps as strings already
           return typeof v === 'object' ? JSON.stringify(v) : String(v);
         });
         aoa.push(row);
@@ -486,7 +517,15 @@ export default function DbImport() {
       const wb = XLSX.utils.book_new();
       for (const tableName of tables) {
         try {
-          const { data: rows, error } = await supabase.from(tableName).select('*');
+          let rows: any[] | null = null;
+          let error: any = null;
+          if (tableName === 'projects') {
+            ({ data: rows, error } = await supabase.from('projects').select('*, tasks(*), slippages(*)'));
+          } else if (tableName === 'tasks') {
+            ({ data: rows, error } = await supabase.from('tasks').select('*'));
+          } else {
+            ({ data: rows, error } = await supabase.from(tableName).select('*'));
+          }
           if (error) {
             console.warn(`Skipping ${tableName} due to error`, error);
             continue;
@@ -498,16 +537,36 @@ export default function DbImport() {
             continue;
           }
 
-          // compute union of keys to keep a consistent header order
+          // compute union of keys; if projects, add computed metrics
           const headerSet = new Set<string>();
           rows.forEach((r: any) => Object.keys(r || {}).forEach(k => headerSet.add(k)));
+          if (tableName === 'projects') {
+            headerSet.add('taux_avancement_pct');
+            headerSet.add('delai_consomme_pct');
+            headerSet.add('duree_retard_j');
+          } else if (tableName === 'tasks') {
+            headerSet.add('statut_deduit');
+          }
           const headers = Array.from(headerSet);
 
           const aoa: any[] = [];
           aoa.push(headers);
           rows.forEach((r: any) => {
+            let augmented = r;
+            if (tableName === 'projects') {
+              let weights: any = undefined;
+              try { weights = JSON.parse(localStorage.getItem('pg:phaseWeights') || 'null') || undefined; } catch {}
+              const progress = Math.max(0, Math.min(100, Math.round(computeProjectProgressWeighted(augmented, weights) || 0)));
+              const timeConsumed = Math.max(0, Math.min(100, Math.round(computeTimeConsumed(augmented) || 0)));
+              const delayDays = Math.max(0, Math.floor(computeDelayDays(augmented) || 0));
+              augmented = { ...r, taux_avancement_pct: progress, delai_consomme_pct: timeConsumed, duree_retard_j: delayDays };
+            } else if (tableName === 'tasks') {
+              const p = Number(r.progress ?? 0);
+              const statut = p >= 100 ? 'Terminé' : (p > 0 ? 'En cours' : 'Non commencé');
+              augmented = { ...r, statut_deduit: statut };
+            }
             const row = headers.map(h => {
-              const v = r[h];
+              const v = (augmented as any)[h];
               if (v === null || v === undefined) return '';
               if (v instanceof Date) return v.toISOString();
               return typeof v === 'object' ? JSON.stringify(v) : String(v);

@@ -4,7 +4,7 @@ import { useApiProjects } from '../hooks/useApiProjects';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Link } from 'react-router-dom';
 import { AlertTriangle, Clock, CheckCircle } from 'lucide-react';
-import { getOverdueTasks } from '@/lib/projectUtils';
+import { getOverdueTasks, computeDelayDays, computeProjectProgress } from '@/lib/projectUtils';
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, PieChart, Pie, Cell, Legend, CartesianGrid, LabelList, LineChart, Line } from 'recharts';
 import { Dialog, DialogTrigger, DialogContent, DialogTitle, DialogHeader } from '@/components/ui/dialog';
 import supabase from '../lib/supabase';
@@ -49,7 +49,8 @@ export default function Dashboard() {
     total: projects.length,
     enCours: projects.filter(p => p.status === 'En cours').length,
     termines: projects.filter(p => p.status === 'Terminé').length,
-    enRetard: projects.filter(p => getOverdueTasks(p) > 0).length,
+    // Count projects that are actually delayed (days > 0) using computeDelayDays
+    enRetard: projects.filter(p => computeDelayDays(p) > 0).length,
   };
 
   // Fetch EBs and Risks for dashboard charts
@@ -120,6 +121,139 @@ export default function Dashboard() {
     'Hybride': '#f59e0b',
     'Inconnu': '#6b7280',
   };
+
+  // Delivery duration by project type (only for closed projects)
+  const projectDeliveryMetrics = React.useMemo(() => {
+    const byType: Record<string, { count: number; totalDays: number; samples: any[] }> = {};
+    (projectsWithNormalizedType || []).forEach((p:any) => {
+      const status = String(p.status || '').trim();
+      const type = String(p.type || '—').trim() || '—';
+      if (status !== 'Terminé') return;
+      const start = p.planned_start_date ? new Date(p.planned_start_date) : (p.plannedStartDate ? new Date(p.plannedStartDate) : null);
+      const end = p.actual_end_date ? new Date(p.actual_end_date) : (p.actualEndDate ? new Date(p.actualEndDate) : null);
+      if (!start || !end) return;
+      const days = Math.max(0, Math.round((end.getTime() - start.getTime()) / (1000*60*60*24)));
+      if (!byType[type]) byType[type] = { count: 0, totalDays: 0, samples: [] };
+      byType[type].count += 1;
+      byType[type].totalDays += days;
+      byType[type].samples.push({ projectId: p.id, days });
+    });
+    return Object.keys(byType).map(k => ({ type: k, count: byType[k].count, avgDays: byType[k].count ? Math.round(byType[k].totalDays / byType[k].count) : 0, samples: byType[k].samples }));
+  }, [projectsWithNormalizedType]);
+
+  // Global average delivery duration for all closed projects
+  const globalDeliveryMetric = React.useMemo(() => {
+    const projList = (projectsWithNormalizedType || []).filter((p:any) => String(p.status || '').trim() === 'Terminé');
+    let totalDays = 0;
+    let count = 0;
+    projList.forEach((p:any) => {
+      const start = p.planned_start_date ? new Date(p.planned_start_date) : (p.plannedStartDate ? new Date(p.plannedStartDate) : null);
+      const end = p.actual_end_date ? new Date(p.actual_end_date) : (p.actualEndDate ? new Date(p.actualEndDate) : null);
+      if (!start || !end) return;
+      const days = Math.max(0, Math.round((end.getTime() - start.getTime()) / (1000*60*60*24)));
+      totalDays += days;
+      count += 1;
+    });
+    const avg = count ? Math.round(totalDays / count) : 0;
+    return { avgDays: avg, count };
+  }, [projectsWithNormalizedType]);
+
+  // Slippage metrics across projects (robust: prefers explicit days, else computes from date fields)
+  const slippageMetrics = React.useMemo(() => {
+    const projList = (projects || []);
+    const totals: number[] = [];
+    let projectsWithSlip = 0;
+    projList.forEach((p:any) => {
+      const slips: any[] = Array.isArray(p.slippages) ? p.slippages : (p.slippages || []);
+      let projSlip = 0;
+      slips.forEach(s => {
+        // prefer an explicit numeric "days" field when present
+        const explicitDays = Number(s?.days ?? s?.day ?? s?.duration ?? 0) || 0;
+        if (explicitDays > 0) {
+          projSlip += explicitDays;
+          return;
+        }
+        // otherwise, try normalized date fields (previousEndDate/newEndDate) or variants
+        const oldStr = s?.previousEndDate || s?.previous_end_date || s?.old_end_date || s?.oldEndDate || s?.previous_end;
+        const newStr = s?.newEndDate || s?.new_end_date || s?.new_end || s?.newEndDate || s?.new_end_date;
+        const oldD = oldStr ? new Date(oldStr) : null;
+        const newD = newStr ? new Date(newStr) : null;
+        if (oldD && newD && !isNaN(oldD.getTime()) && !isNaN(newD.getTime()) && newD > oldD) {
+          projSlip += Math.round((newD.getTime() - oldD.getTime()) / (1000*60*60*24));
+        }
+      });
+      if (projSlip > 0) { projectsWithSlip += 1; totals.push(projSlip); }
+    });
+    const avgSlip = totals.length ? Math.round(totals.reduce((a,b)=>a+b,0) / totals.length) : 0;
+    const percentSlipped = projList.length ? Math.round((projectsWithSlip / projList.length) * 100) : 0;
+    return { avgSlipDays: avgSlip, projectsWithSlip, totalProjects: projList.length, percentSlipped };
+  }, [projects]);
+
+  // Per-project slippage breakdown: count and total days
+  const slippageProjectList = React.useMemo(() => {
+    const list = (projects || []).map((p:any) => {
+      const slips: any[] = Array.isArray(p.slippages) ? p.slippages : (p.slippages || []);
+      let count = 0;
+      let totalDays = 0;
+      slips.forEach((s:any) => {
+        const explicitDays = Number(s?.days ?? s?.day ?? s?.duration ?? 0) || 0;
+        if (explicitDays > 0) {
+          count += 1;
+          totalDays += explicitDays;
+          return;
+        }
+        const oldStr = s?.previousEndDate || s?.previous_end_date || s?.old_end_date || s?.oldEndDate || s?.previous_end;
+        const newStr = s?.newEndDate || s?.new_end_date || s?.new_end || s?.newEndDate || s?.new_end_date;
+        const oldD = oldStr ? new Date(oldStr) : null;
+        const newD = newStr ? new Date(newStr) : null;
+        if (oldD && newD && !isNaN(oldD.getTime()) && !isNaN(newD.getTime()) && newD > oldD) {
+          count += 1;
+          totalDays += Math.round((newD.getTime() - oldD.getTime()) / (1000*60*60*24));
+        }
+      });
+      return { projectId: p.id, name: p.name || `Projet ${p.id}`, count, totalDays };
+    }).filter((r:any) => r.totalDays > 0).sort((a:any,b:any) => b.totalDays - a.totalDays);
+    return list;
+  }, [projects]);
+
+  // Projects in each category for dialogs
+  const projectsInProgress = React.useMemo(() => {
+    return (projects || []).filter((p:any) => String((p.status || '').toString()).trim() === 'En cours');
+  }, [projects]);
+
+  const projectsCompleted = React.useMemo(() => {
+    return (projects || []).filter((p:any) => String((p.status || '').toString()).trim() === 'Terminé');
+  }, [projects]);
+
+  const projectsOverdue = React.useMemo(() => {
+    return (projects || []).map((p:any) => ({ ...p, delayDays: computeDelayDays(p) })).filter((p:any) => (p.delayDays || 0) > 0).sort((a:any,b:any) => (b.delayDays||0) - (a.delayDays||0));
+  }, [projects]);
+
+  // EB transition metrics: average durations (in days) for status transitions
+  const ebTransitionMetrics = React.useMemo(() => {
+    const list = (ebs || []);
+    let sumSubToVal = 0, cntSubToVal = 0;
+    let sumValToImpl = 0, cntValToImpl = 0;
+    list.forEach((eb:any) => {
+      const subStr = eb.submissionDate || eb.submission_date || eb.submissionDate;
+      const valStr = eb.validationDate || eb.validation_date || eb.validationDate;
+      const implStr = eb.implementationDate || eb.implementation_date || eb.implementationDate;
+      const subD = subStr ? new Date(subStr) : null;
+      const valD = valStr ? new Date(valStr) : null;
+      const implD = implStr ? new Date(implStr) : null;
+      if (subD && valD && !isNaN(subD.getTime()) && !isNaN(valD.getTime()) && valD >= subD) {
+        sumSubToVal += Math.round((valD.getTime() - subD.getTime()) / (1000*60*60*24));
+        cntSubToVal += 1;
+      }
+      if (valD && implD && !isNaN(valD.getTime()) && !isNaN(implD.getTime()) && implD >= valD) {
+        sumValToImpl += Math.round((implD.getTime() - valD.getTime()) / (1000*60*60*24));
+        cntValToImpl += 1;
+      }
+    });
+    const avgSubToVal = cntSubToVal ? Math.round(sumSubToVal / cntSubToVal) : 0;
+    const avgValToImpl = cntValToImpl ? Math.round(sumValToImpl / cntValToImpl) : 0;
+    return { avgSubToVal, cntSubToVal, avgValToImpl, cntValToImpl, totalEbs: list.length };
+  }, [ebs]);
 
   // Completed projects evolution by period (month / quarter / year)
   const [granularity, setGranularity] = React.useState<'month' | 'quarter' | 'year'>('month');
@@ -436,6 +570,151 @@ export default function Dashboard() {
         <h1 className="text-2xl md:text-3xl font-bold text-foreground">Tableau de Bord Global</h1>
       </div>
 
+      {/* Delivery duration by project type + Slippage metrics */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-3 md:gap-4">
+        <Card className="lg:col-span-2">
+          <CardHeader>
+            <CardTitle>Durée moyenne de livraison (projets clôturés) — par type</CardTitle>
+          </CardHeader>
+          <CardContent>
+            {projectDeliveryMetrics.length === 0 ? (
+              <div className="text-sm text-muted-foreground">Aucun projet clôturé trouvé</div>
+            ) : (
+              <>
+                <div className="mb-2 text-sm text-muted-foreground">Moyenne globale: <span className="font-semibold">{globalDeliveryMetric.avgDays} j</span> — sur {globalDeliveryMetric.count} projet(s) clôturé(s)</div>
+                <Dialog>
+                <DialogTrigger asChild>
+                  <div style={{ height: 240, cursor: 'zoom-in' }} title="Cliquez pour agrandir le graphique">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <BarChart data={projectDeliveryMetrics.map(d=>({ type: d.type, avgDays: d.avgDays }))} margin={{ top: 20, bottom: 56 }}>
+                        <CartesianGrid strokeDasharray="3 3" />
+                        <XAxis dataKey="type" tick={{ fontSize: 12 }} angle={-30} textAnchor="end" interval={0} />
+                        <YAxis />
+                        <Tooltip formatter={(v:number) => `${v} j`} />
+                        <Bar dataKey="avgDays" fill="#2563eb">
+                          <LabelList dataKey="avgDays" position="top" offset={8} formatter={(v:number) => `${v} j`} />
+                        </Bar>
+                      </BarChart>
+                    </ResponsiveContainer>
+                  </div>
+                </DialogTrigger>
+
+                <DialogContent className="max-w-5xl w-full">
+                  <DialogHeader>
+                    <DialogTitle>Durée moyenne de livraison (projets clôturés) — agrandi</DialogTitle>
+                  </DialogHeader>
+                  <div style={{ height: 520 }}>
+                    <ResponsiveContainer width="100%" height="100%">
+                      <BarChart data={projectDeliveryMetrics.map(d=>({ type: d.type, avgDays: d.avgDays }))} margin={{ top: 40, bottom: 96, left: 20, right: 20 }}>
+                        <CartesianGrid strokeDasharray="3 3" />
+                        <XAxis dataKey="type" tick={{ fontSize: 14 }} angle={-30} textAnchor="end" interval={0} height={80} />
+                        <YAxis />
+                        <Tooltip formatter={(v:number) => `${v} j`} />
+                        <Bar dataKey="avgDays" fill="#2563eb" maxBarSize={80}>
+                          <LabelList dataKey="avgDays" position="top" offset={12} formatter={(v:number) => `${v} j`} />
+                        </Bar>
+                      </BarChart>
+                    </ResponsiveContainer>
+                  </div>
+                </DialogContent>
+              </Dialog>
+              </>
+            )}
+          </CardContent>
+        </Card>
+
+        <Dialog>
+          <DialogTrigger asChild>
+            <Card className="cursor-pointer">
+              <CardHeader>
+                <CardTitle>Glissements — métriques</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <div className="space-y-2">
+                  <div className="text-sm text-muted-foreground">Projets analysés</div>
+                  <div className="text-2xl font-bold">{slippageMetrics.totalProjects}</div>
+                  <div className="text-sm text-muted-foreground">Projets ayant glissé</div>
+                  <div className="text-2xl font-bold text-red-600">{slippageMetrics.projectsWithSlip} ({slippageMetrics.percentSlipped}%)</div>
+                  <div className="text-sm text-muted-foreground">Durée moyenne de glissement (projets ayant glissé)</div>
+                  <div className="text-2xl font-bold">{slippageMetrics.avgSlipDays} j</div>
+
+                  <div className="w-full bg-muted rounded-full h-3 mt-3">
+                    <div className="bg-red-500 h-3 rounded-full" style={{ width: `${slippageMetrics.percentSlipped}%` }} />
+                  </div>
+                </div>
+              </CardContent>
+            </Card>
+          </DialogTrigger>
+
+          <DialogContent className="max-w-4xl w-full">
+            <DialogHeader>
+              <DialogTitle>Projets avec glissements</DialogTitle>
+            </DialogHeader>
+            <div className="mt-4">
+              {slippageProjectList.length === 0 ? (
+                <div className="text-sm text-muted-foreground">Aucun projet avec glissement détecté</div>
+              ) : (
+                <div className="overflow-auto">
+                  <table className="w-full table-auto text-left">
+                    <thead>
+                      <tr>
+                        <th className="px-3 py-2">Projet</th>
+                        <th className="px-3 py-2"># Glissements</th>
+                        <th className="px-3 py-2">Durée totale (j)</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {slippageProjectList.map((r:any) => (
+                        <tr key={String(r.projectId)} className="border-t">
+                          <td className="px-3 py-2"><Link className="text-primary hover:underline" to={`/projects/${r.projectId}`}>{r.name}</Link></td>
+                          <td className="px-3 py-2">{r.count}</td>
+                          <td className="px-3 py-2">{r.totalDays} j</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          </DialogContent>
+        </Dialog>
+      </div>
+
+      {/* EB transition durations: soumise->validée and validée->implémentée */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 md:gap-4">
+        <Card>
+          <CardHeader>
+            <CardTitle>EB — Durée moyenne: Soumise → Validée</CardTitle>
+          </CardHeader>
+          <CardContent>
+            {ebTransitionMetrics.cntSubToVal === 0 ? (
+              <div className="text-sm text-muted-foreground">Aucun EB avec date de validation et de soumission</div>
+            ) : (
+              <div className="space-y-1">
+                <div className="text-2xl font-bold">{ebTransitionMetrics.avgSubToVal} j</div>
+                <div className="text-sm text-muted-foreground">Sur {ebTransitionMetrics.cntSubToVal} EB</div>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle>EB — Durée moyenne: Validée → Implémentée</CardTitle>
+          </CardHeader>
+          <CardContent>
+            {ebTransitionMetrics.cntValToImpl === 0 ? (
+              <div className="text-sm text-muted-foreground">Aucun EB avec date d'implémentation et de validation</div>
+            ) : (
+              <div className="space-y-1">
+                <div className="text-2xl font-bold">{ebTransitionMetrics.avgValToImpl} j</div>
+                <div className="text-sm text-muted-foreground">Sur {ebTransitionMetrics.cntValToImpl} EB</div>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      </div>
+
       {(loading || loadingExtra) && (
         <CenteredSpinner label="Chargement du tableau de bord..." />
       )}
@@ -452,35 +731,154 @@ export default function Dashboard() {
           </CardContent>
         </Card>
 
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">En Cours</CardTitle>
-            <Clock className="h-4 w-4 text-blue-500" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold text-blue-600">{stats.enCours}</div>
-          </CardContent>
-        </Card>
+        <Dialog>
+          <DialogTrigger asChild>
+            <Card className="cursor-pointer">
+              <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+                <CardTitle className="text-sm font-medium">En Cours</CardTitle>
+                <Clock className="h-4 w-4 text-blue-500" />
+              </CardHeader>
+              <CardContent>
+                <div className="text-2xl font-bold text-blue-600">{stats.enCours}</div>
+              </CardContent>
+            </Card>
+          </DialogTrigger>
 
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Terminés</CardTitle>
-            <CheckCircle className="h-4 w-4 text-green-500" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold text-green-600">{stats.termines}</div>
-          </CardContent>
-        </Card>
+          <DialogContent className="w-screen h-screen max-w-none p-6 sm:rounded-none">
+            <DialogHeader>
+              <DialogTitle>Projets En Cours — (Échap pour fermer)</DialogTitle>
+            </DialogHeader>
+            <div style={{ width: '100%', height: '80vh' }} className="mt-4 overflow-auto">
+              {projectsInProgress.length === 0 ? (
+                <div className="text-sm text-muted-foreground">Aucun projet en cours</div>
+              ) : (
+                <div className="min-w-full">
+                  <table className="w-full table-auto text-left">
+                    <thead>
+                      <tr>
+                        <th className="px-3 py-2">Projet</th>
+                        <th className="px-3 py-2">Chef de projet</th>
+                        <th className="px-3 py-2">Département</th>
+                        <th className="px-3 py-2">Progression</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {projectsInProgress.map((p:any) => (
+                        <tr key={String(p.id)} className="border-t">
+                          <td className="px-3 py-2"><Link className="text-primary hover:underline" to={`/projects/${p.id}`}>{p.name || `Projet ${p.id}`}</Link></td>
+                          <td className="px-3 py-2">{p.projectManager || p.project_manager || '—'}</td>
+                          <td className="px-3 py-2">{p.department || '—'}</td>
+                          <td className="px-3 py-2">{computeProjectProgress(p)}%</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          </DialogContent>
+        </Dialog>
 
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">En Retard</CardTitle>
-            <AlertTriangle className="h-4 w-4 text-red-500" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold text-red-600">{stats.enRetard}</div>
-          </CardContent>
-        </Card>
+        <Dialog>
+          <DialogTrigger asChild>
+            <Card className="cursor-pointer">
+              <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+                <CardTitle className="text-sm font-medium">Terminés</CardTitle>
+                <CheckCircle className="h-4 w-4 text-green-500" />
+              </CardHeader>
+              <CardContent>
+                <div className="text-2xl font-bold text-green-600">{stats.termines}</div>
+              </CardContent>
+            </Card>
+          </DialogTrigger>
+
+          <DialogContent className="max-w-4xl w-full">
+            <DialogHeader>
+              <DialogTitle>Projets Terminés</DialogTitle>
+            </DialogHeader>
+            <div className="mt-4">
+              {projectsCompleted.length === 0 ? (
+                <div className="text-sm text-muted-foreground">Aucun projet terminé</div>
+              ) : (
+                <div className="overflow-auto">
+                  <table className="w-full table-auto text-left">
+                    <thead>
+                      <tr>
+                        <th className="px-3 py-2">Projet</th>
+                        <th className="px-3 py-2">Chef de projet</th>
+                        <th className="px-3 py-2">Département</th>
+                        <th className="px-3 py-2">Durée (j)</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {projectsCompleted.map((p:any) => {
+                        const start = p.plannedStartDate || p.planned_start_date || p.plannedStart;
+                        const end = p.actualEndDate || p.actual_end_date || p.actualEnd;
+                        let days = 0;
+                        try { if (start && end) days = Math.max(0, Math.round((new Date(end).getTime() - new Date(start).getTime()) / (1000*60*60*24))); } catch {}
+                        return (
+                        <tr key={String(p.id)} className="border-t">
+                          <td className="px-3 py-2"><Link className="text-primary hover:underline" to={`/projects/${p.id}`}>{p.name || `Projet ${p.id}`}</Link></td>
+                          <td className="px-3 py-2">{p.projectManager || p.project_manager || '—'}</td>
+                          <td className="px-3 py-2">{p.department || '—'}</td>
+                          <td className="px-3 py-2">{days} j</td>
+                        </tr>
+                      )})}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          </DialogContent>
+        </Dialog>
+
+        <Dialog>
+          <DialogTrigger asChild>
+            <Card className="cursor-pointer">
+              <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+                <CardTitle className="text-sm font-medium">En Retard</CardTitle>
+                <AlertTriangle className="h-4 w-4 text-red-500" />
+              </CardHeader>
+              <CardContent>
+                <div className="text-2xl font-bold text-red-600">{stats.enRetard}</div>
+              </CardContent>
+            </Card>
+          </DialogTrigger>
+
+          <DialogContent className="max-w-4xl w-full">
+            <DialogHeader>
+              <DialogTitle>Projets En Retard</DialogTitle>
+            </DialogHeader>
+            <div className="mt-4">
+              {projectsOverdue.length === 0 ? (
+                <div className="text-sm text-muted-foreground">Aucun projet en retard</div>
+              ) : (
+                <div className="overflow-auto">
+                  <table className="w-full table-auto text-left">
+                    <thead>
+                      <tr>
+                        <th className="px-3 py-2">Projet</th>
+                        <th className="px-3 py-2">Chef de projet</th>
+                        <th className="px-3 py-2">Département</th>
+                        <th className="px-3 py-2">Jours de retard</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {projectsOverdue.map((p:any) => (
+                        <tr key={String(p.id)} className="border-t">
+                          <td className="px-3 py-2"><Link className="text-primary hover:underline" to={`/projects/${p.id}`}>{p.name || `Projet ${p.id}`}</Link></td>
+                          <td className="px-3 py-2">{p.projectManager || p.project_manager || '—'}</td>
+                          <td className="px-3 py-2">{p.department || '—'}</td>
+                          <td className="px-3 py-2">{p.delayDays} j</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          </DialogContent>
+        </Dialog>
       </div>
 
   {/* Graphiques: projets par manager / département / statut / jalon */}

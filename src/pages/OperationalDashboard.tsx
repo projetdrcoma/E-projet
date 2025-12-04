@@ -40,7 +40,8 @@ export default function OperationalDashboard() {
         setLoading(true);
         const [{ data: t }, { data: p }, { data: r }, { data: ebd }] = await Promise.all([
           supabase.from('tasks').select('*'),
-          supabase.from('projects').select('id, name, project_manager, department'),
+          // fetch project core fields + dates + type + status and related slippages
+          supabase.from('projects').select('id, name, project_manager, department, planned_start_date, planned_end_date, actual_end_date, type, status, slippages(*)'),
           supabase.from('risks').select('*'),
           supabase.from('ebs').select('*'),
         ]);
@@ -128,6 +129,8 @@ export default function OperationalDashboard() {
     });
   }, [tasks, managerFilter, departmentFilter, projects]);
 
+    
+
   const totalTasks = withMetrics.length;
   const overdueTasks = withMetrics.filter(t => (t.delayDays || 0) > 0);
   const dueSoonTasks = withMetrics.filter(t => (t.daysUntilDue !== null) && (t.daysUntilDue as number) >= 0 && (t.daysUntilDue as number) <= dueSoonThreshold && Number(t.progress || 0) < 100);
@@ -146,7 +149,10 @@ export default function OperationalDashboard() {
     .sort((a,b) => (b.durationDays || 0) - (a.durationDays || 0))
     .slice(0, 10);
   const toWatch = [...inProgressTasks]
-    .filter(t => ((t.daysUntilDue !== null && (t.daysUntilDue as number) <= watchWindowDays) || (t.durationDays || 0) >= longDurationDays))
+    // Exclude overdue tasks (already shown in Top tâches en retard)
+    .filter(t => (t.delayDays || 0) === 0)
+    // Include only if due soon (non-negative) or very long duration
+    .filter(t => ((t.daysUntilDue !== null && (t.daysUntilDue as number) >= 0 && (t.daysUntilDue as number) <= watchWindowDays) || (t.durationDays || 0) >= longDurationDays))
     .sort((a,b) => {
       const aScore = ((a.daysUntilDue ?? 999) <= 14 ? 1 : 0) + ((a.durationDays || 0) >= 30 ? 1 : 0);
       const bScore = ((b.daysUntilDue ?? 999) <= 14 ? 1 : 0) + ((b.durationDays || 0) >= 30 ? 1 : 0);
@@ -233,6 +239,8 @@ export default function OperationalDashboard() {
         </Card>
       </div>
 
+      
+
       {/* Notifications */}
       {dueSoonTasks.length > 0 && (
         <Card className="border-amber-300">
@@ -294,49 +302,7 @@ export default function OperationalDashboard() {
         );
       })()}
 
-      {/* Tâches en cours à surveiller */}
-      <Card>
-        <CardHeader>
-          <CardTitle>Tâches en cours à surveiller</CardTitle>
-        </CardHeader>
-        <CardContent>
-          {toWatch.length === 0 ? (
-            <div className="text-sm text-muted-foreground">Aucune tâche à surveiller</div>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="text-left text-muted-foreground">
-                    <th className="py-2">Tâche</th>
-                    <th className="py-2">Projet</th>
-                    <th className="py-2">Échéance</th>
-                    <th className="py-2">Jours restants</th>
-                    <th className="py-2">Durée (j)</th>
-                    <th className="py-2">Progrès</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {toWatch.map((t) => {
-                    const p = projById.get(String((t as any).projectId ?? (t as any).project_id ?? ''));
-                    const due = toDate((t as any).dueDate);
-                    const prog = Number((t as any).progress || 0);
-                      return (
-                        <tr key={String(t.id)} className="border-t border-border">
-                          <td className="py-2"><Link className="text-primary hover:underline" to={`/projects/${p?.id}?openTask=${t.id}`}>{t.name}</Link></td>
-                          <td className="py-2">{p ? (<Link className="text-primary hover:underline" to={`/projects/${p.id}`}>{p.name}</Link>) : '-'}</td>
-                          <td className="py-2">{due ? due.toLocaleDateString('fr-FR') : '-'}</td>
-                          <td className="py-2">{t.daysUntilDue ?? '-'}</td>
-                          <td className="py-2">{t.durationDays}</td>
-                          <td className="py-2"><Badge variant={prog >= 100 ? 'default' : 'secondary'}>{prog}%</Badge></td>
-                        </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </CardContent>
-      </Card>
+      
 
       {/* Tâches non commencées à surveiller (prochaines étapes) */}
       <Card>
@@ -443,14 +409,14 @@ export default function OperationalDashboard() {
           </CardContent>
         </Card>
 
-        {/* Tâches à plus longue durée de traitement */}
+        {/* Tâches en cours à surveiller */}
         <Card>
           <CardHeader>
-            <CardTitle>Tâches — plus longue durée de traitement</CardTitle>
+            <CardTitle>Tâches en cours à surveiller</CardTitle>
           </CardHeader>
           <CardContent>
-            {topLongestDuration.length === 0 ? (
-              <div className="text-sm text-muted-foreground">Aucune tâche avec date de début</div>
+            {toWatch.length === 0 ? (
+              <div className="text-sm text-muted-foreground">Aucune tâche à surveiller</div>
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full text-sm">
@@ -458,22 +424,25 @@ export default function OperationalDashboard() {
                     <tr className="text-left text-muted-foreground">
                       <th className="py-2">Tâche</th>
                       <th className="py-2">Projet</th>
+                      <th className="py-2">Échéance</th>
+                      <th className="py-2">Jours restants</th>
                       <th className="py-2">Durée (j)</th>
                       <th className="py-2">Progrès</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {topLongestDuration.map((t) => {
+                    {toWatch.map((t) => {
                       const p = projById.get(String((t as any).projectId ?? (t as any).project_id ?? ''));
+                      const due = toDate((t as any).dueDate);
                       const prog = Number((t as any).progress || 0);
                       return (
                         <tr key={String(t.id)} className="border-t border-border">
-                          <td className="py-2">{t.name}</td>
+                          <td className="py-2"><Link className="text-primary hover:underline" to={`/projects/${p?.id}?openTask=${t.id}`}>{t.name}</Link></td>
                           <td className="py-2">{p ? (<Link className="text-primary hover:underline" to={`/projects/${p.id}`}>{p.name}</Link>) : '-'}</td>
-                          <td className="py-2 font-medium">{t.durationDays}</td>
-                          <td className="py-2">
-                            <Badge variant={prog >= 100 ? 'default' : 'secondary'}>{prog}%</Badge>
-                          </td>
+                          <td className="py-2">{due ? due.toLocaleDateString('fr-FR') : '-'}</td>
+                          <td className="py-2">{t.daysUntilDue ?? '-'}</td>
+                          <td className="py-2">{t.durationDays}</td>
+                          <td className="py-2"><Badge variant={prog >= 100 ? 'default' : 'secondary'}>{prog}%</Badge></td>
                         </tr>
                       );
                     })}
@@ -484,6 +453,47 @@ export default function OperationalDashboard() {
           </CardContent>
         </Card>
       </div>
+
+      {/* Tâches à plus longue durée de traitement (placé en dessous) */}
+      <Card>
+        <CardHeader>
+          <CardTitle>Tâches — plus longue durée de traitement</CardTitle>
+        </CardHeader>
+        <CardContent>
+          {topLongestDuration.length === 0 ? (
+            <div className="text-sm text-muted-foreground">Aucune tâche avec date de début</div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="text-left text-muted-foreground">
+                    <th className="py-2">Tâche</th>
+                    <th className="py-2">Projet</th>
+                    <th className="py-2">Durée (j)</th>
+                    <th className="py-2">Progrès</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {topLongestDuration.map((t) => {
+                    const p = projById.get(String((t as any).projectId ?? (t as any).project_id ?? ''));
+                    const prog = Number((t as any).progress || 0);
+                    return (
+                      <tr key={String(t.id)} className="border-t border-border">
+                        <td className="py-2">{t.name}</td>
+                        <td className="py-2">{p ? (<Link className="text-primary hover:underline" to={`/projects/${p.id}`}>{p.name}</Link>) : '-'}</td>
+                        <td className="py-2 font-medium">{t.durationDays}</td>
+                        <td className="py-2">
+                          <Badge variant={prog >= 100 ? 'default' : 'secondary'}>{prog}%</Badge>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </CardContent>
+      </Card>
 
       {/* EB soumises en attente (non validées / non implémentées) */}
       <Card>

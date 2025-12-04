@@ -29,7 +29,7 @@ export function useSupabaseProjects() {
     setError(null);
     try {
   // include related tasks so the dashboard can compute progress/time consumed
-  const { data, error } = await supabase.from('projects').select('*, tasks(*)');
+  const { data, error } = await supabase.from('projects').select('*, tasks(*), slippages(*)');
       if (error) throw error;
       // Normalize snake_case -> camelCase for the frontend
       const normalized = (data || []).map((d: any) => {
@@ -58,6 +58,16 @@ export function useSupabaseProjects() {
             return copy;
           });
         }
+        // normalize slippages minimal fields for date safety
+        if (Array.isArray((p as any).slippages)) {
+          (p as any).slippages = (p as any).slippages.map((s:any) => {
+            const c:any = { ...s };
+            try { if (c.newEndDate) c.newEndDate = new Date(c.newEndDate).toISOString(); else if (c.new_end) c.newEndDate = new Date(c.new_end).toISOString(); } catch {}
+            try { if (c.dateRecorded) c.dateRecorded = new Date(c.dateRecorded).toISOString(); else if (c.date_recorded) c.dateRecorded = new Date(c.date_recorded).toISOString(); } catch {}
+            return c;
+          });
+        }
+
         // set project's actualStartDate from earliest task actualStartDate
         const minActual = getMinActualStartDate(p as any);
         if (minActual) (p as any).actualStartDate = minActual as any;

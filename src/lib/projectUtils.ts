@@ -52,27 +52,64 @@ export function computeProjectProgressWeighted(project: any, weights?: Partial<R
     deployment: avg(buckets['Déploiement'] || []),
   } as Record<string, number>;
 
-  // weighted sum normalized to 100
-  const weightedSum = (Number(phaseAvgs.conception || 0) * (Number(w.conception) || 0)
-    + Number(phaseAvgs.development || 0) * (Number(w.development) || 0)
-    + Number(phaseAvgs.testing || 0) * (Number(w.testing) || 0)
-    + Number(phaseAvgs.deployment || 0) * (Number(w.deployment) || 0)) / (totalWeight || 100);
+  // Only consider weights for phases that actually have tasks to avoid empty-phase bias
+  const phaseHasTasks = {
+    conception: (buckets['Conception'] || []).length > 0,
+    development: (buckets['Développement'] || []).length > 0,
+    testing: (buckets['Test/Correction'] || []).length > 0,
+    deployment: (buckets['Déploiement'] || []).length > 0,
+  };
+  const activeWeight = (phaseHasTasks.conception ? (Number(w.conception) || 0) : 0)
+    + (phaseHasTasks.development ? (Number(w.development) || 0) : 0)
+    + (phaseHasTasks.testing ? (Number(w.testing) || 0) : 0)
+    + (phaseHasTasks.deployment ? (Number(w.deployment) || 0) : 0);
+
+  const denom = activeWeight || totalWeight || 100;
+  const weightedSum = (Number(phaseAvgs.conception || 0) * (phaseHasTasks.conception ? (Number(w.conception) || 0) : 0)
+    + Number(phaseAvgs.development || 0) * (phaseHasTasks.development ? (Number(w.development) || 0) : 0)
+    + Number(phaseAvgs.testing || 0) * (phaseHasTasks.testing ? (Number(w.testing) || 0) : 0)
+    + Number(phaseAvgs.deployment || 0) * (phaseHasTasks.deployment ? (Number(w.deployment) || 0) : 0)) / denom;
 
   return Math.round(weightedSum);
 }
 
 export function computeTimeConsumed(project: any): number {
+  // Base planned dates
   const plannedStartVal = project?.plannedStartDate || project?.planned_start_date;
   const plannedEndVal = project?.plannedEndDate || project?.planned_end_date;
-  if (!plannedStartVal || !plannedEndVal) return 0;
-  const now = new Date();
+  if (!plannedStartVal) return 0;
+
   const start = new Date(plannedStartVal);
-  const end = new Date(plannedEndVal);
-  if (isNaN(start.getTime()) || isNaN(end.getTime())) return 0;
+  if (isNaN(start.getTime())) return 0;
+
+  // Choose effective end date: planned end, extended by the latest slippage if present
+  let effectiveEnd: Date | null = null;
+  const baseEnd = plannedEndVal ? new Date(plannedEndVal) : null;
+  if (baseEnd && !isNaN(baseEnd.getTime())) effectiveEnd = baseEnd;
+
+  // If slippages exist, pick the max new end date (latest)
+  const slippages = (project?.slippages || project?.slippages || []) as any[];
+  if (Array.isArray(slippages) && slippages.length > 0) {
+    let latest: Date | null = null;
+    slippages.forEach((s:any) => {
+      const raw = s.newEndDate || s.new_end || s.newEnd; // support multiple casings
+      if (!raw) return;
+      const d = new Date(raw);
+      if (isNaN(d.getTime())) return;
+      if (latest === null || d.getTime() > latest.getTime()) latest = d;
+    });
+    if (latest) {
+      if (!effectiveEnd || latest.getTime() > effectiveEnd.getTime()) effectiveEnd = latest;
+    }
+  }
+
+  if (!effectiveEnd) return 0; // cannot compute without an end
+
+  const now = new Date();
   if (now < start) return 0;
-  if (now > end) return 100;
-  const totalDuration = end.getTime() - start.getTime();
-  const elapsed = now.getTime() - start.getTime();
+  if (now > effectiveEnd) return 100;
+  const totalDuration = Math.max(1, effectiveEnd.getTime() - start.getTime());
+  const elapsed = Math.max(0, now.getTime() - start.getTime());
   return Math.round((elapsed / totalDuration) * 100);
 }
 
@@ -93,6 +130,54 @@ export function getOverdueTasks(project: any): number {
     }
     return false;
   }).length;
+}
+
+/**
+ * Compute project delay in days.
+ * Definition: if there are slippages, use the latest slippage new end date; else use planned end date.
+ * Delay = max(0, floor((today - effectiveEnd) in days)). If today is before or equal to effective end, returns 0.
+ */
+export function computeDelayDays(project: any): number {
+  const plannedEndVal = project?.plannedEndDate || project?.planned_end_date;
+  const actualEndVal = project?.actualEndDate || project?.actual_end_date || project?.endDate || project?.end_date || project?.completedAt || project?.completed_at;
+
+  // Determine effective reference end date: latest slippage new end if present, else planned end
+  let effectiveEnd: Date | null = null;
+  const slippages = (project?.slippages || project?.slippages || []) as any[];
+  if (Array.isArray(slippages) && slippages.length > 0) {
+    let latest: Date | null = null;
+    slippages.forEach((s:any) => {
+      const raw = s.newEndDate || s.new_end || s.newEnd; // multiple casings
+      if (!raw) return;
+      const d = new Date(raw);
+      if (isNaN(d.getTime())) return;
+      if (latest === null || d.getTime() > latest.getTime()) latest = d;
+    });
+    if (latest) effectiveEnd = latest;
+  }
+  if (!effectiveEnd && plannedEndVal) {
+    const pe = new Date(plannedEndVal);
+    if (!isNaN(pe.getTime())) effectiveEnd = pe;
+  }
+
+  if (!effectiveEnd) return 0;
+  const dayMs = 1000 * 60 * 60 * 24;
+
+  // If project is finished, compute delay against actual end date
+  if (actualEndVal) {
+    const actualEnd = new Date(actualEndVal);
+    if (!isNaN(actualEnd.getTime())) {
+      const diffMs = actualEnd.getTime() - effectiveEnd.getTime();
+      if (diffMs <= 0) return 0;
+      return Math.floor(diffMs / dayMs);
+    }
+  }
+
+  // Otherwise (ongoing project), compute delay vs today
+  const now = new Date();
+  const diffMs = now.getTime() - effectiveEnd.getTime();
+  if (diffMs <= 0) return 0;
+  return Math.floor(diffMs / dayMs);
 }
 
 export function getMinActualStartDate(project: any): string | null {

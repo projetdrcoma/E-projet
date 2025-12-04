@@ -8,7 +8,7 @@ import { Progress } from '@/components/ui/progress';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Link } from 'react-router-dom';
 import { Eye } from 'lucide-react';
-import { computeProjectProgressWeighted, computeTimeConsumed, getOverdueTasks } from '@/lib/projectUtils';
+import { computeProjectProgressWeighted, computeTimeConsumed, computeDelayDays } from '@/lib/projectUtils';
 import supabase from '../lib/supabase';
 import { Input } from '@/components/ui/input';
 import { Select, SelectTrigger, SelectContent, SelectItem, SelectValue } from '@/components/ui/select';
@@ -197,20 +197,22 @@ export default function Projects() {
                   <TableHead className="whitespace-normal">Statut</TableHead>
                   <TableHead className="whitespace-normal">Avancement</TableHead>
                   <TableHead className="whitespace-normal">Délai Consommé</TableHead>
-                  <TableHead className="whitespace-normal">Tâches en Retard</TableHead>
+                  <TableHead className="whitespace-normal">Durée de retard</TableHead>
                   <TableHead className="whitespace-normal text-right">Actions</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {filteredProjects.slice((page-1)*pageSize, page*pageSize).map((project) => {
                   let progress = project.currentProgress != null ? Number(project.currentProgress) : computeProjectProgressWeighted(project, weights);
-                  let timeConsumed = project.timeConsumed != null ? Number(project.timeConsumed) : computeTimeConsumed(project);
-                  let overdueTasks = project.overdueCount != null ? Number(project.overdueCount) : getOverdueTasks(project);
+                  let timeConsumed = computeTimeConsumed(project);
+                  let delayDays = computeDelayDays(project);
 
                   if (!Number.isFinite(progress) || isNaN(progress)) progress = 0;
                   if (!Number.isFinite(timeConsumed) || isNaN(timeConsumed)) timeConsumed = 0;
                   progress = Math.max(0, Math.min(100, Math.round(progress)));
                   timeConsumed = Math.max(0, Math.min(100, Math.round(timeConsumed)));
+                  if (!Number.isFinite(delayDays) || isNaN(delayDays)) delayDays = 0;
+                  delayDays = Math.max(0, Math.floor(delayDays));
 
                   return (
                     <TableRow key={project.id}>
@@ -246,10 +248,10 @@ export default function Projects() {
                         </div>
                       </TableCell>
                       <TableCell>
-                        {overdueTasks > 0 ? (
-                          <Badge variant="destructive">{overdueTasks}</Badge>
+                        {delayDays > 0 ? (
+                          <Badge variant="destructive">{delayDays} j</Badge>
                         ) : (
-                          <span className="text-muted-foreground">0</span>
+                          <span className="text-muted-foreground">0 j</span>
                         )}
                       </TableCell>
                       <TableCell className="text-right">

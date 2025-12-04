@@ -1,8 +1,12 @@
 import React, { useState } from 'react';
+import { computeProjectProgressWeighted } from '@/lib/projectUtils';
+import useLocalStorage from '@/hooks/useLocalStorage';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, LabelList, ReferenceLine, ReferenceArea } from 'recharts';
 
 export function ProjectChart({ project, selectedSlippageId, showMetrics = false }: { project: any; selectedSlippageId?: number | null; showMetrics?: boolean }) {
   if (!project) return null;
+  // Use the same configurable phase weights as the rest of the app for consistency
+  const [weights] = useLocalStorage('pg:phaseWeights', undefined as any);
   const progressHistory = project.progressHistory || project.progress_history || [];
   const slippages = project.slippages || project.slippages || [];
 
@@ -175,8 +179,15 @@ export function ProjectChart({ project, selectedSlippageId, showMetrics = false 
         dateKey: todayKey,
         dateLabel: todayLabel,
         'Progrès Prévu': plannedProgress,
-        'Progrès Réel': null,
+        // Inject current progress based on tasks so the chart reflects KPI value
+        'Progrès Réel': Math.max(0, Math.min(100, Math.round(computeProjectProgressWeighted(project, weights) || 0))),
       });
+    } else {
+      // If today's bucket exists without a real value, set it from current computed progress
+      const obj = chartMap.get(todayKey);
+      if (obj && (obj['Progrès Réel'] === null || obj['Progrès Réel'] === undefined)) {
+        obj['Progrès Réel'] = Math.max(0, Math.min(100, Math.round(computeProjectProgressWeighted(project, weights) || 0)));
+      }
     }
   }
 

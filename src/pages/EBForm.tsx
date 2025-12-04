@@ -15,6 +15,16 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { useApiProjects } from '@/hooks/useApiProjects';
+import {
+  AlertDialog,
+  AlertDialogContent,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogAction,
+  AlertDialogCancel,
+} from '@/components/ui/alert-dialog';
 
 const departments: Department[] = [
   'SERVICE CLIENTS',
@@ -42,6 +52,7 @@ export default function EBForm() {
   const [lockedProjectId, setLockedProjectId] = useState<string | number | null>(null);
   const [submissionDate, setSubmissionDate] = useState<string>(() => new Date().toISOString().slice(0,10));
   const [projectFilter, setProjectFilter] = useState('');
+  const [showAttachmentInfo, setShowAttachmentInfo] = useState(true);
 
   const filteredProjects = useMemo(() => {
     const list = projects || [];
@@ -187,59 +198,33 @@ export default function EBForm() {
               </div>
             </div>
 
-            {/* Rattachement projet selon type */}
-            {requestType === 'Evolution' ? (
-              <div className="space-y-2">
-                <label className="text-sm">Rattacher à un projet existant</label>
-                {lockedProjectId && (
-                  <div className="text-sm text-muted-foreground">
-                    EB rattaché au projet : {projects?.find(p => String(p.id) === String(lockedProjectId))?.name || `#${lockedProjectId}`}
-                  </div>
-                )}
-                <div className="flex items-center gap-2">
-                  <Input
-                    className="max-w-xs"
-                    placeholder="Rechercher…"
-                    value={projectFilter}
-                    onChange={e => setProjectFilter(e.target.value)}
-                  />
-                  <Select
-                    disabled
-                    value={projectId ? String(projectId) : 'none'}
-                    onValueChange={(v)=> setProjectId(v === 'none' ? null : (isNaN(Number(v)) ? v : Number(v)))}
-                  >
-                    <SelectTrigger>
-                      <SelectValue placeholder={'Validez l’EB (dans la fiche) pour rattacher un projet'} />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="none">Aucun</SelectItem>
-                      {filteredProjects.map(p => (
-                        <SelectItem key={p.id} value={String(p.id)}>{p.name}</SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-              </div>
-            ) : (
-              <div className="space-y-2">
-                <label className="text-sm">Créer un projet à partir de cette EB</label>
-                <div>
-                  <Button
-                    type="submit"
-                    disabled
-                    title={'Le projet ne peut être créé que lorsque l’EB est Validée (depuis la fiche EB)'}
-                  >
-                    Enregistrer puis créer le projet
-                  </Button>
-                </div>
-              </div>
-            )}
+            {/* NOTE: We intentionally do not display project attachment/creation fields
+                on the EB creation form to avoid confusion. Inform the user via a popup.
+            */}
 
             <div className="flex justify-end gap-2">
               <Button type="button" variant="ghost" onClick={() => history.back()}>Annuler</Button>
               <Button type="submit">Enregistrer</Button>
             </div>
           </form>
+          {/* Informational popup shown by default on EB creation */}
+          <AlertDialog open={showAttachmentInfo} onOpenChange={setShowAttachmentInfo}>
+            <AlertDialogContent>
+              <AlertDialogHeader>
+                <AlertDialogTitle>Rattachement de projet indisponible</AlertDialogTitle>
+                <AlertDialogDescription>
+                  Lors de la création d'une Expression de Besoin (EB), il n'est pas possible de rattacher
+                  un projet ni de créer directement un projet à partir de cette EB tant que l'EB n'est pas
+                  <strong> validée</strong>. Vous pourrez rattacher ou créer le projet depuis la fiche EB une fois
+                  qu'elle aura obtenu le statut <em>Validée</em>.
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogCancel>Fermer</AlertDialogCancel>
+                <AlertDialogAction onClick={() => setShowAttachmentInfo(false)}>J'ai compris</AlertDialogAction>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
         </CardContent>
       </Card>
     </div>

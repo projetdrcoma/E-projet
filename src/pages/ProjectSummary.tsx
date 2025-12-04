@@ -4,8 +4,7 @@ import { useParams, useNavigate } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import useLocalStorage from '@/hooks/useLocalStorage';
 import { computeProjectProgressWeighted } from '@/lib/projectUtils';
-import { ProjectChart } from '@/components/ProjectChart';
-import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, Cell, LabelList } from 'recharts';
+import { computeTimeConsumed } from '@/lib/projectUtils';
 
 export default function ProjectSummary() {
   const { id } = useParams();
@@ -136,13 +135,8 @@ export default function ProjectSummary() {
 
   // Project health heuristic: based on overall progress vs time consumed
   const now = new Date();
-  const plannedStart = project?.plannedStartDate ? new Date(project.plannedStartDate) : (project?.planned_start_date ? new Date(project.planned_start_date) : null);
-  const plannedEnd = project?.plannedEndDate ? new Date(project.plannedEndDate) : (project?.planned_end_date ? new Date(project.planned_end_date) : null);
   const overallProgress = projectTasks.length ? computeProjectProgressWeighted(project, weights) : 0;
-  let timeConsumedPct = 0;
-  if (plannedStart && plannedEnd && now >= plannedStart) {
-    timeConsumedPct = now > plannedEnd ? 100 : Math.round(((now.getTime()-plannedStart.getTime())/(plannedEnd.getTime()-plannedStart.getTime()))*100);
-  }
+  const timeConsumedPct = computeTimeConsumed(project);
   // health: if progress >= timeConsumedPct -> good, if progress < timeConsumedPct by >15% -> at risk
   let healthEnglish: 'Good' | 'At risk' | 'Critical' = 'Good';
   if (overallProgress + 15 < timeConsumedPct) healthEnglish = 'Critical';
@@ -158,45 +152,7 @@ export default function ProjectSummary() {
   const slippageCount = slippages.length;
   const totalSlippageDays = slippages.length ? slippages.reduce((s:any,x:any)=>s + (Number(x.days || 0)),0) : 0;
 
-  // build phase duration chart data (avg actual duration per phase)
-  const phases = {} as Record<string, { plannedSum:number; actualSum:number; actualCount:number; count:number }>;
-  projectTasks.forEach((t:any) => {
-    const phase = t.phase || 'Other';
-    if (!phases[phase]) phases[phase] = { plannedSum: 0, actualSum: 0, actualCount: 0, count: 0 };
-    phases[phase].count += 1;
-    if (t.plannedStartDate && t.plannedEndDate) {
-      const ps = new Date(t.plannedStartDate); const pe = new Date(t.plannedEndDate);
-      if (!isNaN(ps.getTime()) && !isNaN(pe.getTime())) phases[phase].plannedSum += Math.max(0, Math.ceil((pe.getTime()-ps.getTime())/(1000*60*60*24)));
-    }
-    if (t.actualStartDate && t.actualEndDate) {
-      const aS = new Date(t.actualStartDate); const aE = new Date(t.actualEndDate);
-      if (!isNaN(aS.getTime()) && !isNaN(aE.getTime())) { phases[phase].actualSum += Math.max(0, Math.ceil((aE.getTime()-aS.getTime())/(1000*60*60*24))); phases[phase].actualCount += 1; }
-    }
-  });
-  // Normalize and order phases to: Conception, Développement, Test/Correction, Déploiement, then others
-  const mapPhaseLabel = (raw: string) => {
-    const s = (raw || '').toString().toLowerCase();
-    if (s.includes('concep') || s.includes('design')) return 'Conception';
-    if (s.includes('dev') || s.includes('dévelop') || s.includes('developp')) return 'Développement';
-    if (s.includes('test') || s.includes('corr') || s.includes('correction')) return 'Test/Correction';
-    if (s.includes('déploy') || s.includes('deploy') || s.includes('deploi')) return 'Déploiement';
-    // fallback: capitalize
-    return raw.charAt(0).toUpperCase() + raw.slice(1);
-  };
-  const phaseOrder = ['Conception','Développement','Test/Correction','Déploiement'];
-  const phaseData = Object.keys(phases).map(ph => ({
-    phaseRaw: ph,
-    phase: mapPhaseLabel(ph),
-    avgActual: phases[ph].actualCount ? Math.round((phases[ph].actualSum / phases[ph].actualCount)*10)/10 : 0,
-    avgPlanned: phases[ph].count ? Math.round((phases[ph].plannedSum / phases[ph].count)*10)/10 : 0
-  })).sort((a,b)=>{
-    const ai = phaseOrder.indexOf(a.phase);
-    const bi = phaseOrder.indexOf(b.phase);
-    if (ai === -1 && bi === -1) return a.phase.localeCompare(b.phase);
-    if (ai === -1) return 1;
-    if (bi === -1) return -1;
-    return ai - bi;
-  });
+  // charts removed per request
 
   return (
     <div id="project-summary-root" className="space-y-4 p-4 md:p-6 w-full">
@@ -234,38 +190,7 @@ export default function ProjectSummary() {
         </div>
       </div>
 
-      {/* Phase duration chart */}
-      <div className="mt-4 p-4 bg-white border rounded">
-        <h3 className="text-lg font-medium mb-2">Durée moyenne de réalisation par phase</h3>
-        {phaseData.length === 0 ? (
-          <div className="text-sm text-muted-foreground">Pas assez de données de tâches pour afficher le graphique.</div>
-        ) : (
-          <div style={{ width: '100%', height: 240 }}>
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={phaseData} layout="vertical" margin={{ top: 10, right: 20, left: 20, bottom: 5 }}>
-                <XAxis type="number" />
-                <YAxis dataKey="phase" type="category" width={160} />
-                <Tooltip />
-                <Bar dataKey="avgActual" name="Durée réelle moyenne (j)" fill="#3b82f6">
-                    {phaseData.map((entry, idx) => (
-                      <Cell key={`c-${idx}`} fill="#3b82f6" />
-                    ))}
-                    <LabelList dataKey="avgActual" position="right" formatter={(val:any) => `${val} j`} />
-                </Bar>
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
-        )}
-      </div>
-
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        <div className="col-span-2">
-          {/* Slippage selector (copied from ProjectDetail) */}
-          {/* @ts-ignore */}
-          <ProjectChart project={{ ...summary.project, progressHistory: summary.chartData || summary.project?.progressHistory, slippages: summary.slippages || summary.project?.slippages }} showMetrics={true} />
-        </div>
-        {/* Informations panel removed as requested */}
-      </div>
+      {/* Graphiques retirés: durée moyenne par phase et graphique d'avancement */}
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         <div className="border rounded p-3 bg-green-50 shadow-sm">
@@ -292,7 +217,10 @@ export default function ProjectSummary() {
                   {t.assignee && <div className="text-xs text-muted-foreground">Assigné à: {t.assignee}</div>}
                 </div>
                 <div className="text-right flex items-center gap-3">
-                  <div className="text-muted-foreground text-sm">{t.actualEndDate ? new Date(t.actualEndDate).toLocaleDateString('fr-FR') : '—'}</div>
+                  <div className="text-muted-foreground text-sm">
+                    <span className="text-xs italic text-muted-foreground mr-2">Fin effective</span>
+                    <span>{(t.actualEndDate || t.actual_end_date) ? new Date(t.actualEndDate || t.actual_end_date).toLocaleDateString('fr-FR') : '—'}</span>
+                  </div>
                   {/* progress pill */}
                   <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${Number(t.progress) === 100 ? 'bg-green-600 text-white' : Number(t.progress) === 0 ? 'bg-gray-300 text-gray-800' : 'bg-blue-100 text-blue-800'}`}>{Number(t.progress)||0}%</span>
                 </div>
@@ -325,7 +253,10 @@ export default function ProjectSummary() {
                   {t.assignee && <div className="text-xs text-muted-foreground">Assigné à: {t.assignee}</div>}
                 </div>
                 <div className="text-right flex items-center gap-3">
-                  <div className="text-muted-foreground text-sm">{t.dueDate ? new Date(t.dueDate).toLocaleDateString('fr-FR') : '—'}</div>
+                  <div className="text-muted-foreground text-sm">
+                    <span className="text-xs italic text-muted-foreground mr-2">Échéance</span>
+                    <span>{(t.dueDate || t.due_date) ? new Date(t.dueDate || t.due_date).toLocaleDateString('fr-FR') : '—'}</span>
+                  </div>
                   <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${Number(t.progress) === 100 ? 'bg-green-600 text-white' : Number(t.progress) === 0 ? 'bg-gray-300 text-gray-800' : 'bg-blue-100 text-blue-800'}`}>{Number(t.progress)||0}%</span>
                 </div>
               </li>
@@ -357,7 +288,10 @@ export default function ProjectSummary() {
                   {t.assignee && <div className="text-xs text-muted-foreground">Assigné à: {t.assignee}</div>}
                 </div>
                 <div className="text-right flex items-center gap-3">
-                  <div className="text-muted-foreground text-sm">{(t.actualStartDate||summary.project?.plannedStartDate) ? new Date(t.actualStartDate || summary.project.plannedStartDate).toLocaleDateString('fr-FR') : '—'}</div>
+                  <div className="text-muted-foreground text-sm">
+                    <span className="text-xs italic text-muted-foreground mr-2">Début prev</span>
+                    <span>{(t.actualStartDate || t.actual_start_date || summary.project?.plannedStartDate || summary.project?.planned_start_date) ? new Date(t.actualStartDate || t.actual_start_date || summary.project?.plannedStartDate || summary.project?.planned_start_date).toLocaleDateString('fr-FR') : '—'}</span>
+                  </div>
                   <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${Number(t.progress) === 100 ? 'bg-green-600 text-white' : Number(t.progress) === 0 ? 'bg-gray-300 text-gray-800' : 'bg-blue-100 text-blue-800'}`}>{Number(t.progress)||0}%</span>
                 </div>
               </li>
