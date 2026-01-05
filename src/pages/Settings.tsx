@@ -26,7 +26,7 @@ export default function Settings() {
     const total = raw.reduce((s,n)=>s+(Number(n)||0),0) || 1;
     const scaled = raw.map(n => Math.round((Number(n||0) / total) * 100));
     // adjust rounding to ensure sum=100 by adding/subtracting the diff to the largest entry
-    let diff = 100 - scaled.reduce((s,n)=>s+n,0);
+    const diff = 100 - scaled.reduce((s,n)=>s+n,0);
     if (diff !== 0) {
       const idx = scaled.reduce((maxIdx, val, i, arr) => val > arr[maxIdx] ? i : maxIdx, 0);
       scaled[idx] = scaled[idx] + diff;

@@ -1,23 +1,8 @@
 import { useEffect, useState } from 'react';
 import supabase from '../lib/supabase';
-import { Project } from '../types/project';
+import { Project, Task } from '../types/project';
 import { getMinActualStartDate } from '../lib/projectUtils';
-
-// Helper: convert snake_case keys to camelCase recursively
-const toCamel = (s: string) => s.replace(/_([a-z])/g, (_, c: string) => c.toUpperCase());
-function camelizeKeys<T>(input: any): T {
-  if (input === null || input === undefined) return input;
-  if (Array.isArray(input)) return input.map((v) => camelizeKeys(v)) as any;
-  if (typeof input === 'object') {
-    const out: any = {};
-    Object.entries(input).forEach(([k, v]) => {
-      const key = toCamel(k);
-      out[key] = camelizeKeys(v);
-    });
-    return out as T;
-  }
-  return input as T;
-}
+import { camelizeKeys } from '../lib/utils';
 
 export function useSupabaseProjects() {
   const [projects, setProjects] = useState<Project[]>([]);
@@ -29,17 +14,17 @@ export function useSupabaseProjects() {
     setError(null);
     try {
   // include related tasks so the dashboard can compute progress/time consumed
-  const { data, error } = await supabase.from('projects').select('*, tasks(*), slippages(*)');
+      const { data, error } = await supabase.from('projects').select('*, tasks(*), slippages(*)');
       if (error) throw error;
       // Normalize snake_case -> camelCase for the frontend
-      const normalized = (data || []).map((d: any) => {
-        const p = camelizeKeys<Project>(d);
+      const normalized = (data || []).map((d: unknown) => {
+        const p = camelizeKeys<Project>(d as unknown);
         // normalize tasks progress/dates if present
         if (Array.isArray(p.tasks)) {
-          p.tasks = p.tasks.map((t:any) => {
-            const copy: any = { ...t };
+          p.tasks = (p.tasks as Task[]).map((t: Partial<Task>) => {
+            const copy: Partial<Task> = { ...t };
             // normalize progress
-            const raw = copy.progress;
+            const raw = (copy.progress as unknown) as number | string | null | undefined;
             let prog = 0;
             if (raw === null || raw === undefined || raw === '') prog = 0;
             else if (typeof raw === 'number') {
@@ -52,38 +37,39 @@ export function useSupabaseProjects() {
             }
             copy.progress = Math.max(0, Math.min(100, prog));
             // normalize dates to ISO if possible (camelCase fields after camelize)
-            try { if (copy.dueDate) copy.dueDate = new Date(copy.dueDate).toISOString(); } catch {}
-            try { if (copy.actualStartDate) copy.actualStartDate = new Date(copy.actualStartDate).toISOString(); } catch {}
-            try { if (copy.actualEndDate) copy.actualEndDate = new Date(copy.actualEndDate).toISOString(); } catch {}
+            try { if (copy.dueDate) copy.dueDate = new Date(copy.dueDate as string).toISOString(); } catch (_e) { /* ignore invalid date */ }
+            try { if (copy.actualStartDate) copy.actualStartDate = new Date(copy.actualStartDate as string).toISOString(); } catch (_e) { /* ignore invalid date */ }
+            try { if (copy.actualEndDate) copy.actualEndDate = new Date(copy.actualEndDate as string).toISOString(); } catch (_e) { /* ignore invalid date */ }
             return copy;
           });
         }
         // normalize slippages minimal fields for date safety
-        if (Array.isArray((p as any).slippages)) {
-          (p as any).slippages = (p as any).slippages.map((s:any) => {
-            const c:any = { ...s };
-            try { if (c.newEndDate) c.newEndDate = new Date(c.newEndDate).toISOString(); else if (c.new_end) c.newEndDate = new Date(c.new_end).toISOString(); } catch {}
-            try { if (c.dateRecorded) c.dateRecorded = new Date(c.dateRecorded).toISOString(); else if (c.date_recorded) c.dateRecorded = new Date(c.date_recorded).toISOString(); } catch {}
+        if (Array.isArray((p as unknown as Record<string, unknown>).slippages)) {
+          (p as unknown as Record<string, unknown>).slippages = ((p as unknown as Record<string, unknown>).slippages as unknown[]).map((s: unknown) => {
+            const c = { ...(s as Record<string, unknown>) } as Record<string, unknown>;
+            try { if (c.newEndDate) c.newEndDate = new Date(String(c.newEndDate)).toISOString(); else if (c.new_end) c.newEndDate = new Date(String(c.new_end)).toISOString(); } catch (_e) { /* ignore */ }
+            try { if (c.dateRecorded) c.dateRecorded = new Date(String(c.dateRecorded)).toISOString(); else if (c.date_recorded) c.dateRecorded = new Date(String(c.date_recorded)).toISOString(); } catch (_e) { /* ignore */ }
             return c;
           });
         }
 
         // set project's actualStartDate from earliest task actualStartDate
-        const minActual = getMinActualStartDate(p as any);
-        if (minActual) (p as any).actualStartDate = minActual as any;
-        return p;
+        const minActual = getMinActualStartDate(p as unknown as Project);
+        if (minActual) (p as unknown as Record<string, unknown>).actualStartDate = minActual as unknown;
+        return p as Project;
       });
       setProjects(normalized);
-    } catch (err: any) {
-      setError(err?.message || 'Erreur lors du chargement des projets');
+      } catch (err: unknown) {
+      const message = err && typeof err === 'object' && 'message' in err ? String((err as any).message) : String(err);
+      setError(message || 'Erreur lors du chargement des projets');
     } finally {
       setLoading(false);
     }
   };
 
   // Helper: convert camelCase keys to snake_case for PostgREST / Supabase columns
-  const toSnakeCasePayload = (obj: Record<string, any>) => {
-    const out: Record<string, any> = {};
+  const toSnakeCasePayload = (obj: Record<string, unknown>) => {
+    const out: Record<string, unknown> = {};
     Object.entries(obj).forEach(([k, v]) => {
       const snake = k.replace(/[A-Z]/g, (m) => '_' + m.toLowerCase());
       out[snake] = v;
@@ -95,7 +81,7 @@ export function useSupabaseProjects() {
     setError(null);
     try {
       console.debug('Adding project payload:', project);
-      const payload = toSnakeCasePayload(project as Record<string, any>);
+      const payload = toSnakeCasePayload(project as Record<string, unknown>);
       console.debug('Adding project payload (snake_case):', payload);
       const { data, error } = await supabase.from('projects').insert([payload]).select().single();
       if (error) {
@@ -106,8 +92,9 @@ export function useSupabaseProjects() {
       const normalized = camelizeKeys<Project>(data);
       setProjects(prev => [...prev, normalized]);
       return normalized;
-    } catch (err: any) {
-      setError(err?.message || 'Erreur lors de l’ajout du projet');
+    } catch (err: unknown) {
+      const m = err && typeof err === 'object' && 'message' in err ? String((err as any).message) : String(err);
+      setError(m || 'Erreur lors de l’ajout du projet');
       return null;
     }
   };
@@ -116,7 +103,7 @@ export function useSupabaseProjects() {
     setError(null);
     try {
       console.debug('Updating project id=', id, 'payload:', project);
-      const payload = toSnakeCasePayload(project as Record<string, any>);
+      const payload = toSnakeCasePayload(project as Record<string, unknown>);
       console.debug('Updating project payload (snake_case):', payload);
       const { data, error } = await supabase.from('projects').update(payload).eq('id', id).select().single();
       if (error) {
@@ -127,8 +114,9 @@ export function useSupabaseProjects() {
       const normalized = camelizeKeys<Project>(data);
       setProjects(prev => prev.map(p => String(p.id) === String(id) ? normalized : p));
       return normalized;
-    } catch (err: any) {
-      setError(err?.message || 'Erreur lors de la modification du projet');
+    } catch (err: unknown) {
+      const m = err && typeof err === 'object' && 'message' in err ? String((err as any).message) : String(err);
+      setError(m || 'Erreur lors de la modification du projet');
       return null;
     }
   };
@@ -137,7 +125,7 @@ export function useSupabaseProjects() {
 
   // Listen for task changes (imports / deletes) and refresh projects list
   useEffect(() => {
-    const handler = (e:any) => { const payload = e?.detail; if (!payload) return; fetchProjects(); };
+    const handler = (e: Event) => { const payload = (e as CustomEvent)?.detail; if (!payload) return; fetchProjects(); };
     window.addEventListener('task:updated', handler as EventListener);
     window.addEventListener('project:tasks:cleared', handler as EventListener);
     return () => { window.removeEventListener('task:updated', handler as EventListener); window.removeEventListener('project:tasks:cleared', handler as EventListener); };

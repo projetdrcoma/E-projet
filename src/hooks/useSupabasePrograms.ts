@@ -37,34 +37,11 @@ export function useSupabasePrograms() {
     setLoading(true);
     setError(null);
     try {
-      // Try view with aggregates first
-      let data: any[] | null = null;
-      let err: any = null;
-      try {
-        const res: any = await supabase.from('view_program_progress').select('*');
-        data = res.data; err = res.error;
-      } catch (e) {}
-      if (!data || err) {
-        const res = await supabase.from('programmes').select('*');
-        if (res.error) throw res.error;
-        data = res.data || [];
-        const normalized = data.map((d:any) => camelizeKeys<Program>(d));
-        setPrograms(normalized);
-        return;
-      }
-      const normalized = (data || []).map((r:any) => ({
-        id: r.programme_id,
-        name: r.programme_name,
-        code: r.code ?? null,
-        description: r.description ?? null,
-        startDate: r.start_date ?? null,
-        endDate: r.end_date ?? null,
-        createdAt: r.created_at ?? null,
-        updatedAt: r.updated_at ?? null,
-        projectsCount: r.projects_count,
-        totalTasks: r.total_tasks,
-        programmeProgress: r.programme_progress,
-      } as Program));
+      // Use base table (view_program_progress doesn't exist)
+      const res = await supabase.from('programmes').select('*');
+      if (res.error) throw res.error;
+      const data = res.data || [];
+      const normalized = data.map((d:any) => camelizeKeys<Program>(d));
       setPrograms(normalized);
     } catch (e: any) {
       setError(e?.message || 'Erreur lors du chargement des programmes');

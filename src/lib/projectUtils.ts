@@ -1,7 +1,15 @@
-export function computeProjectProgress(project: any): number {
-  const tasks = project?.tasks || [];
+import { Project, Task } from '../types/project';
+
+interface Slippage {
+  newEndDate?: string;
+  new_end?: string;
+  newEnd?: string;
+}
+
+export function computeProjectProgress(project: Partial<Project> | null | undefined): number {
+  const tasks: Task[] = (project?.tasks as Task[]) || [];
   if (!Array.isArray(tasks) || tasks.length === 0) return 0;
-  const totalProgress = tasks.reduce((sum: number, task: any) => sum + (Number(task.progress) || 0), 0);
+  const totalProgress = tasks.reduce((sum: number, task: Task) => sum + (Number(task.progress) || 0), 0);
   return Math.round(totalProgress / tasks.length);
 }
 
@@ -18,8 +26,8 @@ export const defaultPhaseWeights = {
  * Phases are determined by task.phase string matching rules used elsewhere.
  * weights: object with conception/development/testing/deployment in percent (sum not required, will be normalized)
  */
-export function computeProjectProgressWeighted(project: any, weights?: Partial<Record<string, number>>): number {
-  const tasks = project?.tasks || [];
+export function computeProjectProgressWeighted(project: Partial<Project> | null | undefined, weights?: Partial<Record<string, number>>): number {
+  const tasks: Task[] = (project?.tasks as Task[]) || [];
   if (!Array.isArray(tasks) || tasks.length === 0) return 0;
 
   const w = { ...defaultPhaseWeights, ...(weights || {}) } as Record<string, number>;
@@ -36,8 +44,8 @@ export function computeProjectProgressWeighted(project: any, weights?: Partial<R
     return 'Conception'; // fallback to conception for unknown phases to avoid empty buckets
   };
 
-  tasks.forEach((t: any) => {
-    const phase = mapPhaseLabel(t.phase || t.phaseRaw || '');
+  tasks.forEach((t: Task) => {
+    const phase = mapPhaseLabel((t.phase as string) || (t as any).phaseRaw || '');
     const prog = Number(t.progress || 0);
     if (!buckets[phase]) buckets[phase] = [];
     buckets[phase].push(prog);
@@ -75,8 +83,9 @@ export function computeProjectProgressWeighted(project: any, weights?: Partial<R
 
 export function computeTimeConsumed(project: any): number {
   // Base planned dates
-  const plannedStartVal = project?.plannedStartDate || project?.planned_start_date;
-  const plannedEndVal = project?.plannedEndDate || project?.planned_end_date;
+  const p = project as Partial<Project> | undefined | null;
+  const plannedStartVal = p?.plannedStartDate || p?.planned_start_date;
+  const plannedEndVal = p?.plannedEndDate || p?.planned_end_date;
   if (!plannedStartVal) return 0;
 
   const start = new Date(plannedStartVal);
@@ -88,10 +97,10 @@ export function computeTimeConsumed(project: any): number {
   if (baseEnd && !isNaN(baseEnd.getTime())) effectiveEnd = baseEnd;
 
   // If slippages exist, pick the max new end date (latest)
-  const slippages = (project?.slippages || project?.slippages || []) as any[];
+  const slippages = (p?.slippages as Slippage[]) || [];
   if (Array.isArray(slippages) && slippages.length > 0) {
     let latest: Date | null = null;
-    slippages.forEach((s:any) => {
+    slippages.forEach((s: Slippage) => {
       const raw = s.newEndDate || s.new_end || s.newEnd; // support multiple casings
       if (!raw) return;
       const d = new Date(raw);
@@ -114,7 +123,7 @@ export function computeTimeConsumed(project: any): number {
 }
 
 export function getOverdueTasks(project: any): number {
-  const tasks = project?.tasks || [];
+  const tasks: Task[] = (project?.tasks as Task[]) || [];
   const now = new Date();
   return tasks.filter((task: any) => {
     if (!task) return false;
@@ -137,17 +146,18 @@ export function getOverdueTasks(project: any): number {
  * Definition: if there are slippages, use the latest slippage new end date; else use planned end date.
  * Delay = max(0, floor((today - effectiveEnd) in days)). If today is before or equal to effective end, returns 0.
  */
-export function computeDelayDays(project: any): number {
-  const plannedEndVal = project?.plannedEndDate || project?.planned_end_date;
-  const actualEndVal = project?.actualEndDate || project?.actual_end_date || project?.endDate || project?.end_date || project?.completedAt || project?.completed_at;
+export function computeDelayDays(project: Partial<Project> | null | undefined): number {
+  const p = project as Partial<Project> | undefined | null;
+  const plannedEndVal = p?.plannedEndDate || p?.planned_end_date;
+  const actualEndVal = p?.actualEndDate || p?.actual_end_date || p?.endDate || p?.end_date || p?.completedAt || p?.completed_at;
 
   // Determine effective reference end date: latest slippage new end if present, else planned end
   let effectiveEnd: Date | null = null;
-  const slippages = (project?.slippages || project?.slippages || []) as any[];
+  const slippages = (p?.slippages as Slippage[]) || [];
   if (Array.isArray(slippages) && slippages.length > 0) {
     let latest: Date | null = null;
     slippages.forEach((s:any) => {
-      const raw = s.newEndDate || s.new_end || s.newEnd; // multiple casings
+      const raw = s.newEndDate || s.new_end || (s as Slippage).newEnd; // multiple casings
       if (!raw) return;
       const d = new Date(raw);
       if (isNaN(d.getTime())) return;
@@ -181,10 +191,10 @@ export function computeDelayDays(project: any): number {
 }
 
 export function getMinActualStartDate(project: any): string | null {
-  const tasks = project?.tasks || [];
+  const tasks: Task[] = (project?.tasks as Task[]) || [];
   let minTs: number | null = null;
   for (const t of tasks) {
-    const v = (t && (t.actualStartDate || t.actual_start_date)) || null;
+    const v = (t && (t.actualStartDate || (t as any).actual_start_date)) || null;
     if (!v) continue;
     const d = new Date(v);
     if (isNaN(d.getTime())) continue;

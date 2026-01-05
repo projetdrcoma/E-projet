@@ -17,7 +17,7 @@ export async function enhanceTask(description: string, currentName?: string): Pr
   if (!text) return { success: false, error: 'Aucune description fournie' };
 
   // 1. Try Groq API (recommended)
-  const groqKey = (import.meta as any).env?.VITE_GROQ_API_KEY || (window as any).__GROQ_API_KEY__;
+  const groqKey = (import.meta as unknown as { env?: Record<string, string> }).env?.VITE_GROQ_API_KEY || (window as unknown as Record<string, unknown>).__GROQ_API_KEY__ as string | undefined;
   if (groqKey) {
     try {
       const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
@@ -67,13 +67,13 @@ Réponds au format JSON suivant:
               subtasks: parsed.subtasks || [],
               provider: 'groq'
             };
-          } catch (parseError) {
+          } catch (parseError: unknown) {
             console.warn('Failed to parse Groq response as JSON:', content);
           }
         }
       }
-    } catch (e: any) {
-      console.warn('Groq API error:', e);
+    } catch (e: unknown) {
+      console.warn('Groq API error:', e instanceof Error ? e.message : String(e));
     }
   }
 
@@ -116,8 +116,8 @@ Réponds au format JSON suivant:
       subtasks: baseSubtasks.slice(0, 3),
       provider: 'local'
     };
-  } catch (e: any) {
-    return { success: false, error: String(e?.message || e) };
+  } catch (e: unknown) {
+    return { success: false, error: e instanceof Error ? e.message : String(e) };
   }
 }
 

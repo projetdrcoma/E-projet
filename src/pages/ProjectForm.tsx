@@ -66,22 +66,22 @@ export default function ProjectForm() {
           if (error) throw error;
           if (project) {
             // Normalize keys so we support both snake_case and camelCase responses
-            const proj = camelizeKeys<any>(project);
-            const fmt = (d: any) => d ? new Date(d).toISOString().slice(0,10) : '';
+            const proj = camelizeKeys(project) as Record<string, unknown>;
+            const fmt = (d: unknown) => d ? new Date(String(d)).toISOString().slice(0,10) : '';
             setFormData({
-              name: proj.name || proj.nom || '',
-              description: proj.description || '',
-              department: proj.department || '',
-              projectManager: proj.projectManager || proj.project_manager || '',
-              type: proj.type || '',
-              milestone: proj.milestone || '',
-              status: proj.status || 'Non commencé',
-              plannedStartDate: fmt(proj.plannedStartDate || proj.planned_start_date),
-              plannedEndDate: fmt(proj.plannedEndDate || proj.planned_end_date),
-              actualStartDate: fmt(proj.actualStartDate || proj.actual_start_date),
-              actualEndDate: fmt(proj.actualEndDate || proj.actual_end_date),
-              ebReference: proj.ebReference || proj.eb_reference || '',
-              programId: proj.programId ?? proj.program_id ?? null,
+              name: String(proj['name'] ?? proj['nom'] ?? ''),
+              description: String(proj['description'] ?? ''),
+              department: String(proj['department'] ?? ''),
+              projectManager: String(proj['projectManager'] ?? proj['project_manager'] ?? ''),
+              type: String(proj['type'] ?? ''),
+              milestone: String(proj['milestone'] ?? ''),
+              status: String(proj['status'] ?? 'Non commencé') as ProjectStatus,
+              plannedStartDate: fmt(proj['plannedStartDate'] ?? proj['planned_start_date']),
+              plannedEndDate: fmt(proj['plannedEndDate'] ?? proj['planned_end_date']),
+              actualStartDate: fmt(proj['actualStartDate'] ?? proj['actual_start_date']),
+              actualEndDate: fmt(proj['actualEndDate'] ?? proj['actual_end_date']),
+              ebReference: String(proj['ebReference'] ?? proj['eb_reference'] ?? ''),
+              programId: proj['programId'] ?? proj['program_id'] ?? null,
             });
           }
         } catch (e) {
@@ -97,25 +97,25 @@ export default function ProjectForm() {
       try {
         const supabase = (await import('../lib/supabase')).default;
         // Tenter la vue d'agrégat si elle existe, sinon fallback sur la table programmes
-        const { data, error } = await supabase
-          .from('view_program_progress')
-          .select('*') as any;
-        if (!error && Array.isArray(data)) {
-          setPrograms(data.map((r:any)=>({
-            id: r.programme_id,
-            name: r.programme_name,
-            projectsCount: r.projects_count,
-            totalTasks: r.total_tasks,
-            programmeProgress: r.programme_progress,
+        const res = await supabase.from('view_program_progress').select('*');
+        const data = res.data as Array<Record<string, unknown>> | null;
+        if (Array.isArray(data)) {
+          setPrograms(data.map((r) => ({
+            id: r['programme_id'] as number,
+            name: String(r['programme_name'] ?? ''),
+            projectsCount: Number(r['projects_count'] ?? 0),
+            totalTasks: Number(r['total_tasks'] ?? 0),
+            programmeProgress: Number(r['programme_progress'] ?? 0),
           })));
           return;
         }
-      } catch {}
+      } catch (e) { console.warn('view_program_progress not available', e); }
       try {
         const supabase = (await import('../lib/supabase')).default;
-        const { data } = await supabase.from('programmes').select('*');
-        setPrograms((data||[]).map((r:any)=>({ id: r.id, name: r.name })) as any);
-      } catch {}
+        const res = await supabase.from('programmes').select('*');
+        const data = res.data as Array<Record<string, unknown>> | null;
+        setPrograms((data || []).map((r) => ({ id: Number(r['id']), name: String(r['name'] ?? '') })));
+      } catch (e) { console.warn('Could not load programmes', e); }
     })();
   }, []);
 
@@ -136,16 +136,16 @@ export default function ProjectForm() {
           .eq('id', fromEb)
           .maybeSingle();
         if (error || !eb) return;
-  const utils = await import('../lib/utils');
-  const c: any = utils.camelizeKeys(eb as any);
+        const utils = await import('../lib/utils');
+        const c = utils.camelizeKeys(eb) as Record<string, unknown>;
         setFormData(prev => ({
           ...prev,
           name: '', // Ne plus pré-remplir le nom avec la référence EB
-          description: [c.description, c.objective].filter(Boolean).join('\n\n') || prev.description,
-          department: c.department || prev.department,
-          ebReference: c.reference || '', // Stocker la référence EB dans le champ dédié
+          description: [String(c['description'] ?? ''), String(c['objective'] ?? '')].filter(Boolean).join('\n\n') || prev.description,
+          department: String(c['department'] ?? prev.department),
+          ebReference: String(c['reference'] ?? ''), // Stocker la référence EB dans le champ dédié
         }));
-      } catch {}
+      } catch (e) { console.warn('Could not prefill from EB', e); }
     })();
   }, [search]);
 

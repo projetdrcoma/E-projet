@@ -191,16 +191,16 @@ export function TaskList({ project, openTaskId }: TaskListProps) {
     const asg = searchParams.get('assignee') || 'all';
     const ph = (searchParams.get('phase') as TaskPhase) || 'all';
     setSearchText(s);
-    setStatusFilter(st as any);
+    setStatusFilter(st as 'all' | 'not-started' | 'in-progress' | 'done');
     setOverdueOnly(od);
     setAssigneeFilter(asg);
-    setPhaseFilter(ph as any);
+    setPhaseFilter(ph as 'all' | TaskPhase);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // push filter changes to URL (debounce not necessary for these small app)
   useEffect(() => {
-    const params: any = {};
+    const params: Record<string, string> = {};
     if (searchText) params.s = searchText;
     if (statusFilter && statusFilter !== 'all') params.status = statusFilter;
     if (overdueOnly) params.overdue = '1';
@@ -248,7 +248,7 @@ export function TaskList({ project, openTaskId }: TaskListProps) {
       // small delay to ensure state and rendering are stable
       setTimeout(() => {
         // expand and scroll the card into view
-        setExpandedTaskId(found.id as any);
+        setExpandedTaskId(Number(found.id));
         const el = document.querySelector(`[data-task-id="${found.id}"]`);
         if (el) {
           (el as HTMLElement).scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -262,7 +262,9 @@ export function TaskList({ project, openTaskId }: TaskListProps) {
             url.searchParams.delete('openTask');
             window.history.replaceState({}, '', url.toString());
           }
-        } catch {}
+        } catch (e) {
+          console.warn('Could not update URL to remove openTask', e);
+        }
       }, 50);
     }
   }, [openTaskId, tasks]);
@@ -281,17 +283,17 @@ export function TaskList({ project, openTaskId }: TaskListProps) {
               value={searchText}
               onChange={(e) => setSearchText(e.target.value)}
             />
-            <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value as any)} className="border px-2 py-1 rounded">
+            <select aria-label="Filtre statut" title="Filtre statut" value={statusFilter} onChange={(e: React.ChangeEvent<HTMLSelectElement>) => setStatusFilter(e.target.value as 'all' | 'not-started' | 'in-progress' | 'done')} className="border px-2 py-1 rounded">
               <option value="all">Tous</option>
               <option value="not-started">Non commencé</option>
               <option value="in-progress">En cours</option>
               <option value="done">Terminé</option>
             </select>
-            <select value={assigneeFilter} onChange={(e) => setAssigneeFilter(e.target.value)} className="border px-2 py-1 rounded">
+            <select aria-label="Filtre assigné" title="Filtre assigné" value={assigneeFilter} onChange={(e) => setAssigneeFilter(e.target.value)} className="border px-2 py-1 rounded">
               <option value="all">Tous les assignés</option>
               {assignees.map(a => <option key={a} value={a}>{a}</option>)}
             </select>
-            <select value={phaseFilter} onChange={(e) => setPhaseFilter(e.target.value as any)} className="border px-2 py-1 rounded">
+            <select aria-label="Filtre phase" title="Filtre phase" value={phaseFilter} onChange={(e: React.ChangeEvent<HTMLSelectElement>) => setPhaseFilter(e.target.value as 'all' | TaskPhase)} className="border px-2 py-1 rounded">
               <option value="all">Toutes les phases</option>
               {phases.map(p => <option key={p} value={p}>{p}</option>)}
             </select>
@@ -340,7 +342,7 @@ export function TaskList({ project, openTaskId }: TaskListProps) {
                   <Label htmlFor="taskPhase">Phase</Label>
                   <Select 
                     value={taskForm.phase} 
-                    onValueChange={(value) => setTaskForm(prev => ({ ...prev, phase: value as any }))}
+                    onValueChange={(value: string) => setTaskForm(prev => ({ ...prev, phase: value as TaskPhase }))}
                   >
                     <SelectTrigger>
                       <SelectValue />
@@ -370,7 +372,7 @@ export function TaskList({ project, openTaskId }: TaskListProps) {
                   <Input
                     id="taskActualStart"
                     type="date"
-                    value={(taskForm as any).actualStartDate ? (taskForm as any).actualStartDate.split('T')[0] : ''}
+                    value={taskForm.actualStartDate ? taskForm.actualStartDate.split('T')[0] : ''}
                     onChange={(e) => setTaskForm(prev => ({ ...prev, actualStartDate: e.target.value }))}
                   />
                 </div>
@@ -399,7 +401,7 @@ export function TaskList({ project, openTaskId }: TaskListProps) {
                   <Input
                     id="taskActualEnd"
                     type="date"
-                    value={(taskForm as any).actualEndDate ? (taskForm as any).actualEndDate.split('T')[0] : ''}
+                    value={taskForm.actualEndDate ? taskForm.actualEndDate.split('T')[0] : ''}
                     onChange={(e) => setTaskForm(prev => ({ ...prev, actualEndDate: e.target.value }))}
                   />
                 </div>
@@ -537,20 +539,34 @@ export function TaskList({ project, openTaskId }: TaskListProps) {
 // Removed duplicate and stray JSX after main return block
 }
 
-function TaskDelayEditor({ task, onSaved, isOverdue, anchorId }: { task: any; onSaved?: () => void; isOverdue?: boolean; anchorId?: string }) {
-  const [reasons, setReasons] = useState<any[]>([]);
+type DelayReason = { id: number; label: string };
+
+function TaskDelayEditor({ task, onSaved, isOverdue, anchorId }: { task: Task; onSaved?: () => void; isOverdue?: boolean; anchorId?: string }) {
+  const [reasons, setReasons] = useState<DelayReason[]>([]);
   const [selected, setSelected] = useState<number | null>(null);
   const [note, setNote] = useState('');
   const [daysImpact, setDaysImpact] = useState<number>(0);
   const [hasExisting, setHasExisting] = useState(false);
   const { toast } = useToast();
 
+  const taskProjectId = (() => {
+    const t = task as unknown as Record<string, unknown>;
+    return (t['project_id'] ?? t['projectId'] ?? null) as unknown;
+  })();
+
   useEffect(() => {
   (async () => {
     try {
       const supabase = (await import('../lib/supabase')).default;
       const { data: reasonsRows } = await supabase.from('delay_reasons').select('*').order('id', { ascending: true });
-      setReasons(reasonsRows || []);
+      const safe = ((reasonsRows ?? []) as Array<Record<string, unknown>>)
+        .map((r) => {
+          const id = Number(r['id'] ?? 0);
+          const label = String(r['label'] ?? r['name'] ?? '');
+          return { id, label };
+        })
+        .filter((r) => Number.isFinite(r.id) && r.id > 0 && r.label.length > 0);
+      setReasons(safe);
     } catch (e) {
       console.warn('Could not load delay reasons', e);
       setReasons([]);
@@ -568,10 +584,11 @@ function TaskDelayEditor({ task, onSaved, isOverdue, anchorId }: { task: any; on
         .maybeSingle();
       if (exErr) throw exErr;
       if (existing) {
-        const e = camelizeKeys(existing as any) as any;
-        setSelected(e.reasonId || e.reason_id);
-        setNote(e.note || '');
-        setDaysImpact(e.daysImpact || e.days_impact || 0);
+        const e = camelizeKeys(existing as Record<string, unknown>) as Record<string, unknown>;
+        const reasonId = Number(e['reasonId'] ?? e['reason_id'] ?? 0);
+        if (reasonId) setSelected(reasonId);
+        setNote(String(e['note'] ?? ''));
+        setDaysImpact(Number(e['daysImpact'] ?? e['days_impact'] ?? 0));
         setHasExisting(true);
       } else {
         // compute from task
@@ -579,10 +596,10 @@ function TaskDelayEditor({ task, onSaved, isOverdue, anchorId }: { task: any; on
         if (!t || tErr) {
           // nothing to compute
         } else {
-          const tt = camelizeKeys(t as any) as any;
-          const due = tt.dueDate;
-          let end = tt.actualEndDate;
-          if (!end && (t.progress === 100 || t.progress === '100')) end = new Date().toISOString();
+          const tt = camelizeKeys(t as Record<string, unknown>) as Record<string, unknown>;
+          const due = tt['dueDate'] as string | undefined;
+          let end = tt['actualEndDate'] as string | undefined;
+          if (!end && (Number((t as Record<string, unknown>)['progress'] ?? 0) === 100 || String((t as Record<string, unknown>)['progress']) === '100')) end = new Date().toISOString();
           if (due && end) {
             const msPerDay = 1000 * 60 * 60 * 24;
             const diff = Math.ceil((new Date(end).getTime() - new Date(due).getTime()) / msPerDay);
@@ -606,7 +623,7 @@ function TaskDelayEditor({ task, onSaved, isOverdue, anchorId }: { task: any; on
       if (error) throw error;
       toast({ title: 'Motif enregistré', variant: 'default' });
       // broadcast change so project details and charts refresh
-  if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('task:updated', { detail: { id: task.id, projectId: task.projectId } }));
+  if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('task:updated', { detail: { id: task.id, projectId: taskProjectId } }));
       if (onSaved) onSaved();
     } catch (e) {
       toast({ title: 'Erreur', description: String(e), variant: 'destructive' });
@@ -623,7 +640,7 @@ function TaskDelayEditor({ task, onSaved, isOverdue, anchorId }: { task: any; on
       setNote('');
       setDaysImpact(0);
       toast({ title: 'Motif supprimé', variant: 'default' });
-      if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('task:updated', { detail: { id: task.id, projectId: task.projectId } }));
+      if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('task:updated', { detail: { id: task.id, projectId: taskProjectId } }));
       if (onSaved) onSaved();
     } catch (e) {
       toast({ title: 'Erreur', description: String(e), variant: 'destructive' });
@@ -641,7 +658,7 @@ function TaskDelayEditor({ task, onSaved, isOverdue, anchorId }: { task: any; on
         )}
       </div>
       <div className="flex gap-2 items-center">
-        <select disabled={!canEdit} value={selected ?? ''} onChange={(e) => setSelected(e.target.value ? Number(e.target.value) : null)} className="border px-2 py-1 rounded disabled:bg-gray-100">
+        <select aria-label="Motif de retard" title="Motif de retard" disabled={!canEdit} value={selected ?? ''} onChange={(e) => setSelected(e.target.value ? Number(e.target.value) : null)} className="border px-2 py-1 rounded disabled:bg-gray-100">
           <option value="">-- Aucune --</option>
           {reasons.map(r => <option key={r.id} value={r.id}>{r.label}</option>)}
         </select>

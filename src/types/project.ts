@@ -37,6 +37,7 @@ export interface Task {
 export type RiskLevel3 = 'mineur' | 'modéré' | 'majeur';
 export type RiskStatus = 'Ouvert' | 'Clôturé';
 export type RiskCriticality = 'Non significatif' | 'Modéré' | 'Élevé' | 'Critique';
+export type RiskEffectiveness = 'Très faible' | 'Faible' | 'Modéré' | 'Élevé' | 'Très élevé';
 
 export interface Risk {
   id: string;
@@ -51,6 +52,14 @@ export interface Risk {
   mitigation?: string;
   dateIdentified: string;
   dateClosed?: string;
+  // Nouveaux champs pour le suivi des actions
+  preventiveMeasures?: string;
+  responsiblePerson?: string;
+  actionDeadline?: string;
+  monitoringMethod?: string;
+  effectivenessRating?: RiskEffectiveness;
+  observations?: string;
+  averageImpact?: RiskLevel3; // Calculé automatiquement en base
 }
 
 export interface Project {

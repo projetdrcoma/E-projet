@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Plus, Edit, Trash2, AlertTriangle } from 'lucide-react';
-import { Project, Risk, RiskLevel3, RiskStatus, RiskCriticality } from '../types/project';
+import { Project, Risk, RiskLevel3, RiskStatus, RiskCriticality, RiskEffectiveness } from '../types/project';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -31,6 +31,13 @@ export function RiskList({ project }: RiskListProps) {
     mitigation?: string;
     dateIdentified?: string;
     dateClosed?: string;
+    // Nouveaux champs pour le suivi des actions
+    preventiveMeasures?: string;
+    responsiblePerson?: string;
+    actionDeadline?: string;
+    monitoringMethod?: string;
+    effectivenessRating?: RiskEffectiveness;
+    observations?: string;
   }>({
     title: '',
     description: '',
@@ -42,9 +49,26 @@ export function RiskList({ project }: RiskListProps) {
     mitigation: '',
     dateIdentified: '',
     dateClosed: '',
+    preventiveMeasures: '',
+    responsiblePerson: '',
+    actionDeadline: '',
+    monitoringMethod: '',
+    effectivenessRating: undefined,
+    observations: '',
   });
   const levels3: RiskLevel3[] = ['mineur','modéré','majeur'];
   const statusOptions: RiskStatus[] = ['Ouvert','Clôturé'];
+  const effectivenessOptions: RiskEffectiveness[] = ['Très faible', 'Faible', 'Modéré', 'Élevé', 'Très élevé'];
+
+  const toDateOnly = (value?: string | null) => {
+    if (!value) return null;
+    // Accept either YYYY-MM-DD or ISO strings; always return YYYY-MM-DD
+    const str = String(value);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(str)) return str;
+    const d = new Date(str);
+    if (Number.isNaN(d.getTime())) return null;
+    return d.toISOString().split('T')[0];
+  };
 
   const handleAddRisk = () => {
     setEditingRisk(null);
@@ -59,6 +83,12 @@ export function RiskList({ project }: RiskListProps) {
       mitigation: '',
       dateIdentified: new Date().toISOString().split('T')[0],
       dateClosed: '',
+      preventiveMeasures: '',
+      responsiblePerson: '',
+      actionDeadline: '',
+      monitoringMethod: '',
+      effectivenessRating: undefined,
+      observations: '',
     });
     setIsRiskDialogOpen(true);
   };
@@ -74,8 +104,14 @@ export function RiskList({ project }: RiskListProps) {
       impactOperations: risk.impactOperations,
       probability: risk.probability,
       mitigation: risk.mitigation,
-      dateIdentified: risk.dateIdentified ? risk.dateIdentified.split('T')[0] : '',
-      dateClosed: risk.dateClosed ? risk.dateClosed.split('T')[0] : '',
+      dateIdentified: toDateOnly(risk.dateIdentified) ?? '',
+      dateClosed: toDateOnly(risk.dateClosed) ?? '',
+      preventiveMeasures: risk.preventiveMeasures || '',
+      responsiblePerson: risk.responsiblePerson || '',
+      actionDeadline: toDateOnly(risk.actionDeadline) ?? '',
+      monitoringMethod: risk.monitoringMethod || '',
+      effectivenessRating: risk.effectivenessRating,
+      observations: risk.observations || '',
     });
     setIsRiskDialogOpen(true);
   };
@@ -117,7 +153,7 @@ export function RiskList({ project }: RiskListProps) {
       riskForm.impactOperations,
       riskForm.probability
     );
-    const payload = {
+    const payload: Record<string, unknown> = {
       project_id: project.id,
       title: riskForm.title,
       description: riskForm.description,
@@ -128,9 +164,16 @@ export function RiskList({ project }: RiskListProps) {
       probability: riskForm.probability,
       criticality,
       mitigation: riskForm.mitigation || null,
-      date_identified: riskForm.dateIdentified ? new Date(riskForm.dateIdentified).toISOString() : null,
-      date_closed: riskForm.status === 'Clôturé' ? (riskForm.dateClosed ? new Date(riskForm.dateClosed).toISOString() : new Date().toISOString()) : null,
-    } as any;
+      // DATE columns: send YYYY-MM-DD strings
+      date_identified: riskForm.dateIdentified ? riskForm.dateIdentified : null,
+      date_closed: riskForm.status === 'Clôturé' ? (riskForm.dateClosed ? riskForm.dateClosed : new Date().toISOString().split('T')[0]) : null,
+      preventive_measures: riskForm.preventiveMeasures || null,
+      responsible_person: riskForm.responsiblePerson || null,
+      action_deadline: riskForm.actionDeadline ? riskForm.actionDeadline : null,
+      monitoring_method: riskForm.monitoringMethod || null,
+      effectiveness_rating: riskForm.effectivenessRating || null,
+      observations: riskForm.observations || null,
+    };
 
     try {
       if (editingRisk) {
@@ -144,8 +187,8 @@ export function RiskList({ project }: RiskListProps) {
       toast({ title: 'Succès', description: editingRisk ? 'Risque modifié avec succès' : 'Risque ajouté avec succès' });
       // refresh project details
       if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('task:updated', { detail: { projectId: project.id } }));
-    } catch (e:any) {
-      toast({ title: 'Erreur', description: String(e?.message || e), variant: 'destructive' });
+    } catch (e: unknown) {
+      toast({ title: 'Erreur', description: String(e), variant: 'destructive' });
     }
   };
 
@@ -155,16 +198,16 @@ export function RiskList({ project }: RiskListProps) {
       if (error) throw error;
       toast({ title: 'Succès', description: 'Risque supprimé avec succès' });
       if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('task:updated', { detail: { projectId: project.id } }));
-    } catch (e:any) {
-      toast({ title: 'Erreur', description: String(e?.message || e), variant: 'destructive' });
+    } catch (e: unknown) {
+      toast({ title: 'Erreur', description: String(e), variant: 'destructive' });
     }
   };
 
-  const badgeColor = (lvl: RiskLevel3 | RiskCriticality) => {
+  const badgeColor = (lvl: RiskLevel3 | RiskCriticality | RiskEffectiveness) => {
     const value = String(lvl).toLowerCase();
-    if (['majeur','élevé','eleve','critique'].some(k => value.includes(k))) return 'bg-red-500/10 text-red-600 border-red-500/20';
-    if (['modéré','modere'].some(k => value.includes(k))) return 'bg-yellow-500/10 text-yellow-600 border-yellow-500/20';
-    if (['mineur','non significatif'].some(k => value.includes(k))) return 'bg-green-500/10 text-green-600 border-green-500/20';
+    if (['majeur','élevé','eleve','critique','très élevé'].some(k => value.includes(k))) return 'bg-red-500/10 text-red-600 border-red-500/20';
+    if (['modéré','modere','élevé'].some(k => value.includes(k))) return 'bg-yellow-500/10 text-yellow-600 border-yellow-500/20';
+    if (['mineur','non significatif','faible','très faible'].some(k => value.includes(k))) return 'bg-green-500/10 text-green-600 border-green-500/20';
     return 'bg-gray-500/10 text-gray-600 border-gray-500/20';
   };
 
@@ -194,7 +237,7 @@ export function RiskList({ project }: RiskListProps) {
               Ajouter un Risque
             </Button>
           </DialogTrigger>
-          <DialogContent className="max-w-2xl">
+          <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto">
             <DialogHeader>
               <DialogTitle>
                 {editingRisk ? 'Modifier le Risque' : 'Nouveau Risque'}
@@ -221,7 +264,7 @@ export function RiskList({ project }: RiskListProps) {
                 />
               </div>
 
-                <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                 <div>
                   <Label>Impact Client</Label>
                   <Select value={riskForm.impactClient} onValueChange={(value) => setRiskForm(prev => ({ ...prev, impactClient: value as RiskLevel3 }))}>
@@ -287,15 +330,86 @@ export function RiskList({ project }: RiskListProps) {
                 </div>
               </div>
 
-              <div>
-                <Label htmlFor="riskMitigation">Plan d'Atténuation</Label>
-                <Textarea
-                  id="riskMitigation"
-                  value={riskForm.mitigation ?? ''}
-                  onChange={(e) => setRiskForm(prev => ({ ...prev, mitigation: e.target.value }))}
-                  placeholder="Plan d'atténuation du risque"
-                  rows={3}
-                />
+              {/* Section Suivi des Actions */}
+              <div className="border-t pt-4 mt-4">
+                <h4 className="text-sm font-medium mb-3">Suivi des Actions</h4>
+
+                <div className="space-y-4">
+                  <div>
+                    <Label htmlFor="preventiveMeasures">Mesures Préventives</Label>
+                    <Textarea
+                      id="preventiveMeasures"
+                      value={riskForm.preventiveMeasures ?? ''}
+                      onChange={(e) => setRiskForm(prev => ({ ...prev, preventiveMeasures: e.target.value }))}
+                      placeholder="Mesures préventives à mettre en place"
+                      rows={2}
+                    />
+                  </div>
+
+                  <div>
+                    <Label htmlFor="riskMitigation">Plan d'Atténuation</Label>
+                    <Textarea
+                      id="riskMitigation"
+                      value={riskForm.mitigation ?? ''}
+                      onChange={(e) => setRiskForm(prev => ({ ...prev, mitigation: e.target.value }))}
+                      placeholder="Plan d'atténuation du risque"
+                      rows={2}
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div>
+                      <Label htmlFor="responsiblePerson">Responsable</Label>
+                      <Input
+                        id="responsiblePerson"
+                        value={riskForm.responsiblePerson ?? ''}
+                        onChange={(e) => setRiskForm(prev => ({ ...prev, responsiblePerson: e.target.value }))}
+                        placeholder="Personne responsable"
+                      />
+                    </div>
+                    <div>
+                      <Label htmlFor="actionDeadline">Échéance Actions</Label>
+                      <Input
+                        id="actionDeadline"
+                        type="date"
+                        value={riskForm.actionDeadline ?? ''}
+                        onChange={(e) => setRiskForm(prev => ({ ...prev, actionDeadline: e.target.value }))}
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <Label>Méthode Surveillance</Label>
+                    <Input
+                      value={riskForm.monitoringMethod ?? ''}
+                      onChange={(e) => setRiskForm(prev => ({ ...prev, monitoringMethod: e.target.value }))}
+                      placeholder="Méthode de surveillance"
+                    />
+                  </div>
+
+                  <div>
+                    <Label>Évaluation Efficacité</Label>
+                    <Select value={riskForm.effectivenessRating} onValueChange={(value) => setRiskForm(prev => ({ ...prev, effectivenessRating: value as RiskEffectiveness }))}>
+                      <SelectTrigger>
+                        <SelectValue placeholder="Non évalué" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {effectivenessOptions.map(rating => (<SelectItem key={rating} value={rating}>{rating}</SelectItem>))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  <div>
+                    <Label htmlFor="observations">Observations</Label>
+                    <Textarea
+                      id="observations"
+                      value={riskForm.observations ?? ''}
+                      onChange={(e) => setRiskForm(prev => ({ ...prev, observations: e.target.value }))}
+                      placeholder="Observations et notes supplémentaires"
+                      rows={2}
+                    />
+                  </div>
+                </div>
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -385,7 +499,7 @@ export function RiskList({ project }: RiskListProps) {
                   </div>
                   <div className="flex items-center gap-2">
                     <span className="text-sm text-muted-foreground">Identifié le:</span>
-                    <span className="text-sm">{new Date(risk.dateIdentified).toLocaleDateString('fr-FR')}</span>
+                    <span className="text-sm">{risk.dateIdentified ? new Date(risk.dateIdentified).toLocaleDateString('fr-FR') : '—'}</span>
                   </div>
                   {risk.status === 'Clôturé' && risk.dateClosed && (
                     <div className="flex items-center gap-2">
@@ -395,10 +509,56 @@ export function RiskList({ project }: RiskListProps) {
                   )}
                 </div>
 
-                {risk.mitigation && (
-                  <div>
-                    <h4 className="text-sm font-medium mb-2">Plan d'Atténuation:</h4>
-                    <p className="text-sm text-muted-foreground">{risk.mitigation}</p>
+                {/* Section Suivi des Actions */}
+                {(risk.preventiveMeasures || risk.mitigation || risk.responsiblePerson || risk.monitoringMethod || risk.effectivenessRating || risk.observations) && (
+                  <div className="border-t pt-3">
+                    <h4 className="text-sm font-medium mb-3">Suivi des Actions</h4>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm">
+                      {risk.preventiveMeasures && (
+                        <div>
+                          <span className="text-muted-foreground">Mesures préventives:</span>
+                          <p className="mt-1">{risk.preventiveMeasures}</p>
+                        </div>
+                      )}
+                      {risk.mitigation && (
+                        <div>
+                          <span className="text-muted-foreground">Plan d'atténuation:</span>
+                          <p className="mt-1">{risk.mitigation}</p>
+                        </div>
+                      )}
+                      {risk.responsiblePerson && (
+                        <div>
+                          <span className="text-muted-foreground">Responsable:</span>
+                          <p className="mt-1 font-medium">{risk.responsiblePerson}</p>
+                        </div>
+                      )}
+                      {risk.actionDeadline && (
+                        <div>
+                          <span className="text-muted-foreground">Échéance:</span>
+                          <p className="mt-1">{new Date(risk.actionDeadline).toLocaleDateString('fr-FR')}</p>
+                        </div>
+                      )}
+                      {risk.monitoringMethod && (
+                        <div>
+                          <span className="text-muted-foreground">Surveillance:</span>
+                          <p className="mt-1">{risk.monitoringMethod}</p>
+                        </div>
+                      )}
+                      {risk.effectivenessRating && (
+                        <div>
+                          <span className="text-muted-foreground">Efficacité:</span>
+                          <Badge className={`mt-1 ml-2 ${badgeColor(risk.effectivenessRating)}`}>
+                            {risk.effectivenessRating}
+                          </Badge>
+                        </div>
+                      )}
+                    </div>
+                    {risk.observations && (
+                      <div className="mt-3">
+                        <span className="text-sm text-muted-foreground">Observations:</span>
+                        <p className="text-sm mt-1">{risk.observations}</p>
+                      </div>
+                    )}
                   </div>
                 )}
               </CardContent>

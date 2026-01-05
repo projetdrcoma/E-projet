@@ -2,6 +2,7 @@ import { CenteredSpinner } from '@/components/ui/spinner';
 import React, { useMemo } from 'react';
 import { useApiProjects } from '../hooks/useApiProjects';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Progress } from '@/components/ui/progress';
 import { Link } from 'react-router-dom';
 import { AlertTriangle, Clock, CheckCircle } from 'lucide-react';
 import { getOverdueTasks, computeDelayDays, computeProjectProgress } from '@/lib/projectUtils';
@@ -346,7 +347,7 @@ export default function Dashboard() {
     const result: Array<{ period: string; count: number; label?: string }> = [];
 
     if (granularity === 'month') {
-      let cur = new Date(new Date(minTime).getFullYear(), new Date(minTime).getMonth(), 1);
+      const cur = new Date(new Date(minTime).getFullYear(), new Date(minTime).getMonth(), 1);
       const end = new Date(new Date(maxTime).getFullYear(), new Date(maxTime).getMonth(), 1);
       while (cur.getTime() <= end.getTime()) {
         const key = `${cur.getFullYear()}-${String(cur.getMonth() + 1).padStart(2, '0')}`;
@@ -354,11 +355,11 @@ export default function Dashboard() {
         cur.setMonth(cur.getMonth() + 1);
       }
     } else if (granularity === 'quarter') {
-      let minD = new Date(minTime);
-      let start = new Date(minD.getFullYear(), Math.floor(minD.getMonth() / 3) * 3, 1);
-      let maxD = new Date(maxTime);
-      let end = new Date(maxD.getFullYear(), Math.floor(maxD.getMonth() / 3) * 3, 1);
-      let cur = start;
+      const minD = new Date(minTime);
+      const start = new Date(minD.getFullYear(), Math.floor(minD.getMonth() / 3) * 3, 1);
+      const maxD = new Date(maxTime);
+      const end = new Date(maxD.getFullYear(), Math.floor(maxD.getMonth() / 3) * 3, 1);
+      const cur = start;
       while (cur.getTime() <= end.getTime()) {
         const q = Math.floor(cur.getMonth() / 3) + 1;
         const key = `${cur.getFullYear()}-Q${q}`;
@@ -428,8 +429,8 @@ export default function Dashboard() {
         cur = addMonths(cur, 1);
       }
     } else if (riskGranularity === 'quarter') {
-      let s = new Date(new Date(minTime).getFullYear(), Math.floor(new Date(minTime).getMonth()/3)*3, 1);
-      let e = new Date(new Date(maxTime).getFullYear(), Math.floor(new Date(maxTime).getMonth()/3)*3, 1);
+      const s = new Date(new Date(minTime).getFullYear(), Math.floor(new Date(minTime).getMonth()/3)*3, 1);
+      const e = new Date(new Date(maxTime).getFullYear(), Math.floor(new Date(maxTime).getMonth()/3)*3, 1);
       let cur = s;
       while (cur.getTime() <= e.getTime()) {
         const key = `${cur.getFullYear()}-Q${Math.floor(cur.getMonth()/3)+1}`;
@@ -490,8 +491,8 @@ export default function Dashboard() {
         cur = addMonths(cur, 1);
       }
     } else if (ebGranularity === 'quarter') {
-      let s = new Date(new Date(minTime).getFullYear(), Math.floor(new Date(minTime).getMonth()/3)*3, 1);
-      let e = new Date(new Date(maxTime).getFullYear(), Math.floor(new Date(maxTime).getMonth()/3)*3, 1);
+      const s = new Date(new Date(minTime).getFullYear(), Math.floor(new Date(minTime).getMonth()/3)*3, 1);
+      const e = new Date(new Date(maxTime).getFullYear(), Math.floor(new Date(maxTime).getMonth()/3)*3, 1);
       let cur = s;
       while (cur.getTime() <= e.getTime()) {
         const key = `${cur.getFullYear()}-Q${Math.floor(cur.getMonth()/3)+1}`;
@@ -584,7 +585,7 @@ export default function Dashboard() {
                 <div className="mb-2 text-sm text-muted-foreground">Moyenne globale: <span className="font-semibold">{globalDeliveryMetric.avgDays} j</span> — sur {globalDeliveryMetric.count} projet(s) clôturé(s)</div>
                 <Dialog>
                 <DialogTrigger asChild>
-                  <div style={{ height: 240, cursor: 'zoom-in' }} title="Cliquez pour agrandir le graphique">
+                  <div className="h-[240px] cursor-zoom-in" title="Cliquez pour agrandir le graphique">
                     <ResponsiveContainer width="100%" height="100%">
                       <BarChart data={projectDeliveryMetrics.map(d=>({ type: d.type, avgDays: d.avgDays }))} margin={{ top: 20, bottom: 56 }}>
                         <CartesianGrid strokeDasharray="3 3" />
@@ -603,7 +604,7 @@ export default function Dashboard() {
                   <DialogHeader>
                     <DialogTitle>Durée moyenne de livraison (projets clôturés) — agrandi</DialogTitle>
                   </DialogHeader>
-                  <div style={{ height: 520 }}>
+                  <div className="h-[520px]">
                     <ResponsiveContainer width="100%" height="100%">
                       <BarChart data={projectDeliveryMetrics.map(d=>({ type: d.type, avgDays: d.avgDays }))} margin={{ top: 40, bottom: 96, left: 20, right: 20 }}>
                         <CartesianGrid strokeDasharray="3 3" />
@@ -638,9 +639,7 @@ export default function Dashboard() {
                   <div className="text-sm text-muted-foreground">Durée moyenne de glissement (projets ayant glissé)</div>
                   <div className="text-2xl font-bold">{slippageMetrics.avgSlipDays} j</div>
 
-                  <div className="w-full bg-muted rounded-full h-3 mt-3">
-                    <div className="bg-red-500 h-3 rounded-full" style={{ width: `${slippageMetrics.percentSlipped}%` }} />
-                  </div>
+                  <Progress value={slippageMetrics.percentSlipped} className="mt-3 h-3 bg-muted [&>div]:bg-red-500" />
                 </div>
               </CardContent>
             </Card>
@@ -748,7 +747,7 @@ export default function Dashboard() {
             <DialogHeader>
               <DialogTitle>Projets En Cours — (Échap pour fermer)</DialogTitle>
             </DialogHeader>
-            <div style={{ width: '100%', height: '80vh' }} className="mt-4 overflow-auto">
+            <div className="mt-4 w-full h-[80vh] overflow-auto">
               {projectsInProgress.length === 0 ? (
                 <div className="text-sm text-muted-foreground">Aucun projet en cours</div>
               ) : (
@@ -890,7 +889,7 @@ export default function Dashboard() {
           <CardContent>
             <Dialog>
               <DialogTrigger asChild>
-                <div style={{ width: '100%', height: 240, cursor: 'zoom-in' }} className="focus:outline-none md:h-[260px]" tabIndex={0}>
+                <div className="w-full h-[240px] cursor-zoom-in focus:outline-none md:h-[260px]" tabIndex={0}>
                   <ResponsiveContainer>
                     <BarChart data={managerData} margin={{ top: 24, right: 16, left: 10, bottom: 70 }}>
                       <CartesianGrid strokeDasharray="3 3" />
@@ -909,7 +908,7 @@ export default function Dashboard() {
                 <DialogHeader>
                   <DialogTitle>Projets par Chef de Projet — Agrandi (Échap pour fermer)</DialogTitle>
                 </DialogHeader>
-                <div style={{ width: '100%', height: '80vh' }}>
+                <div className="w-full h-[80vh]">
                   <ResponsiveContainer>
                     <BarChart data={managerData} margin={{ top: 24, right: 32, left: 20, bottom: 100 }}>
                       <CartesianGrid strokeDasharray="3 3" />
@@ -932,11 +931,11 @@ export default function Dashboard() {
           <CardHeader className="flex items-center justify-between">
             <CardTitle>Évolution des projets terminés</CardTitle>
             <div className="flex items-center gap-2">
-              <label className="text-sm">Début</label>
-              <input type="date" value={startDate} onChange={(e:any) => setStartDate(e.target.value)} className="border rounded px-2 py-1 text-sm" />
-              <label className="text-sm">Fin</label>
-              <input type="date" value={endDate} onChange={(e:any) => setEndDate(e.target.value)} className="border rounded px-2 py-1 text-sm" />
-              <select value={granularity} onChange={(e:any) => setGranularity(e.target.value)} className="border rounded px-2 py-1 text-sm">
+              <label htmlFor="completed-start-date" className="text-sm">Début</label>
+              <input id="completed-start-date" title="Début" aria-label="Début" type="date" value={startDate} onChange={(e:any) => setStartDate(e.target.value)} className="border rounded px-2 py-1 text-sm" />
+              <label htmlFor="completed-end-date" className="text-sm">Fin</label>
+              <input id="completed-end-date" title="Fin" aria-label="Fin" type="date" value={endDate} onChange={(e:any) => setEndDate(e.target.value)} className="border rounded px-2 py-1 text-sm" />
+              <select title="Granularité" aria-label="Granularité" value={granularity} onChange={(e:any) => setGranularity(e.target.value)} className="border rounded px-2 py-1 text-sm">
                 <option value="month">Par mois</option>
                 <option value="quarter">Par trimestre</option>
                 <option value="year">Par année</option>
@@ -944,7 +943,7 @@ export default function Dashboard() {
             </div>
           </CardHeader>
           <CardContent>
-            <div style={{ width: '100%', height: 260 }} className="md:h-[300px]">
+            <div className="w-full h-[260px] md:h-[300px]">
               <ResponsiveContainer>
                 <LineChart data={completedByPeriod} margin={{ top: 20, right: 24, left: 10, bottom: 40 }}>
                   <CartesianGrid strokeDasharray="3 3" />
@@ -965,7 +964,7 @@ export default function Dashboard() {
           <CardContent>
             <Dialog>
               <DialogTrigger asChild>
-                <div style={{ width: '100%', height: 240, cursor: 'zoom-in' }} className="focus:outline-none md:h-[260px]" tabIndex={0}>
+                <div className="w-full h-[240px] cursor-zoom-in focus:outline-none md:h-[260px]" tabIndex={0}>
                   <ResponsiveContainer>
                     <BarChart data={departmentData} margin={{ top: 24, right: 16, left: 10, bottom: 70 }}>
                       <CartesianGrid strokeDasharray="3 3" />
@@ -984,7 +983,7 @@ export default function Dashboard() {
                 <DialogHeader>
                   <DialogTitle>Projets par Département — Agrandi (Échap pour fermer)</DialogTitle>
                 </DialogHeader>
-                <div style={{ width: '100%', height: '80vh' }}>
+                <div className="w-full h-[80vh]">
                   <ResponsiveContainer>
                     <BarChart data={departmentData} margin={{ top: 24, right: 32, left: 20, bottom: 100 }}>
                       <CartesianGrid strokeDasharray="3 3" />
@@ -1010,7 +1009,7 @@ export default function Dashboard() {
           <CardContent>
             <Dialog>
               <DialogTrigger asChild>
-                <div style={{ width: '100%', height: 240, cursor: 'zoom-in' }} className="flex items-center focus:outline-none md:h-[260px]" tabIndex={0}>
+                <div className="w-full h-[240px] cursor-zoom-in flex items-center focus:outline-none md:h-[260px]" tabIndex={0}>
                   <ResponsiveContainer>
                     <BarChart data={statusData} layout="vertical" margin={{ top: 16, right: 16, left: 60, bottom: 16 }}>
                       <CartesianGrid strokeDasharray="3 3" />
@@ -1031,7 +1030,7 @@ export default function Dashboard() {
                 <DialogHeader>
                   <DialogTitle>Projets par Statut — Agrandi (Échap pour fermer)</DialogTitle>
                 </DialogHeader>
-                <div style={{ width: '100%', height: '80vh' }}>
+                <div className="w-full h-[80vh]">
                   <ResponsiveContainer>
                     <BarChart data={statusData} layout="vertical" margin={{ top: 20, right: 32, left: 160, bottom: 20 }}>
                       <CartesianGrid strokeDasharray="3 3" />
@@ -1059,7 +1058,7 @@ export default function Dashboard() {
           <CardContent>
             <Dialog>
               <DialogTrigger asChild>
-                <div style={{ width: '100%', height: 240, cursor: 'zoom-in' }} className="flex items-center justify-center focus:outline-none md:h-[260px]" tabIndex={0}>
+                <div className="w-full h-[240px] cursor-zoom-in flex items-center justify-center focus:outline-none md:h-[260px]" tabIndex={0}>
                   <ResponsiveContainer>
                     <PieChart>
                       <Pie data={typeData} dataKey="count" nameKey="name" cx="50%" cy="45%" outerRadius={80} label>
@@ -1076,7 +1075,7 @@ export default function Dashboard() {
                 <DialogHeader>
                   <DialogTitle>Projets par Type — Agrandi (Échap pour fermer)</DialogTitle>
                 </DialogHeader>
-                <div style={{ width: '100%', height: '80vh' }}>
+                <div className="w-full h-[80vh]">
                   <ResponsiveContainer>
                     <PieChart>
                       <Pie data={typeData} dataKey="count" nameKey="name" cx="50%" cy="45%" outerRadius={220} label>
@@ -1099,10 +1098,10 @@ export default function Dashboard() {
           <CardTitle>Projets par Jalons</CardTitle>
         </CardHeader>
         <CardContent>
-          <div style={{ width: '100%', height: 240 }} className="md:h-[260px]">
+          <div className="w-full h-[240px] md:h-[260px]">
             <Dialog>
               <DialogTrigger asChild>
-                <div style={{ width: '100%', height: '100%', cursor: 'zoom-in' }} tabIndex={0} className="focus:outline-none">
+                <div tabIndex={0} className="w-full h-full cursor-zoom-in focus:outline-none">
                   <ResponsiveContainer>
                     <BarChart data={topNWithOthers(aggregateCounts(projects, 'milestone'), 10)} margin={{ top: 24, right: 16, left: 10, bottom: 70 }}>
                       <CartesianGrid strokeDasharray="3 3" />
@@ -1121,7 +1120,7 @@ export default function Dashboard() {
                 <DialogHeader>
                   <DialogTitle>Projets par Jalons — Agrandi (Échap pour fermer)</DialogTitle>
                 </DialogHeader>
-                <div style={{ width: '100%', height: '80vh' }}>
+                <div className="w-full h-[80vh]">
                   <ResponsiveContainer>
                     <BarChart data={topNWithOthers(aggregateCounts(projects, 'milestone'), 10)} margin={{ top: 24, right: 32, left: 20, bottom: 100 }}>
                       <CartesianGrid strokeDasharray="3 3" />
@@ -1155,7 +1154,7 @@ export default function Dashboard() {
             ) : (
             <Dialog>
               <DialogTrigger asChild>
-                <div style={{ width: '100%', height: 240, cursor: 'zoom-in' }} className="flex items-center focus:outline-none md:h-[260px]" tabIndex={0}>
+                <div className="w-full h-[240px] cursor-zoom-in flex items-center focus:outline-none md:h-[260px]" tabIndex={0}>
                   <ResponsiveContainer>
                     <BarChart data={ebStatusData} layout="vertical" margin={{ top: 16, right: 16, left: 80, bottom: 16 }}>
                       <CartesianGrid strokeDasharray="3 3" />
@@ -1176,7 +1175,7 @@ export default function Dashboard() {
                 <DialogHeader>
                   <DialogTitle>EB par Statut — Agrandi (Échap pour fermer)</DialogTitle>
                 </DialogHeader>
-                <div style={{ width: '100%', height: '80vh' }}>
+                <div className="w-full h-[80vh]">
                   <ResponsiveContainer>
                     <BarChart data={ebStatusData} layout="vertical" margin={{ top: 24, right: 32, left: 200, bottom: 24 }}>
                       <CartesianGrid strokeDasharray="3 3" />
@@ -1203,11 +1202,11 @@ export default function Dashboard() {
           <CardHeader className="flex items-center justify-between">
             <CardTitle>Évolution des EB (Soumises vs Implémentées)</CardTitle>
             <div className="flex items-center gap-2">
-              <label className="text-sm">Début</label>
-              <input type="date" value={ebStartDate} onChange={(e:any) => setEbStartDate(e.target.value)} className="border rounded px-2 py-1 text-sm" />
-              <label className="text-sm">Fin</label>
-              <input type="date" value={ebEndDate} onChange={(e:any) => setEbEndDate(e.target.value)} className="border rounded px-2 py-1 text-sm" />
-              <select value={ebGranularity} onChange={(e:any) => setEbGranularity(e.target.value)} className="border rounded px-2 py-1 text-sm">
+              <label htmlFor="eb-start-date" className="text-sm">Début</label>
+              <input id="eb-start-date" title="Début" aria-label="Début" type="date" value={ebStartDate} onChange={(e:any) => setEbStartDate(e.target.value)} className="border rounded px-2 py-1 text-sm" />
+              <label htmlFor="eb-end-date" className="text-sm">Fin</label>
+              <input id="eb-end-date" title="Fin" aria-label="Fin" type="date" value={ebEndDate} onChange={(e:any) => setEbEndDate(e.target.value)} className="border rounded px-2 py-1 text-sm" />
+              <select title="Granularité" aria-label="Granularité" value={ebGranularity} onChange={(e:any) => setEbGranularity(e.target.value)} className="border rounded px-2 py-1 text-sm">
                 <option value="month">Par mois</option>
                 <option value="quarter">Par trimestre</option>
                 <option value="year">Par année</option>
@@ -1215,7 +1214,7 @@ export default function Dashboard() {
             </div>
           </CardHeader>
           <CardContent>
-            <div style={{ width: '100%', height: 260 }} className="md:h-[300px]">
+            <div className="w-full h-[260px] md:h-[300px]">
               <ResponsiveContainer>
                 <LineChart data={ebEvolutionByPeriod} margin={{ top: 20, right: 24, left: 10, bottom: 40 }}>
                   <CartesianGrid strokeDasharray="3 3" />
@@ -1242,7 +1241,7 @@ export default function Dashboard() {
             ) : (
             <Dialog>
               <DialogTrigger asChild>
-                <div style={{ width: '100%', height: 240, cursor: 'zoom-in' }} className="flex items-center justify-center focus:outline-none md:h-[260px]" tabIndex={0}>
+                <div className="w-full h-[240px] cursor-zoom-in flex items-center justify-center focus:outline-none md:h-[260px]" tabIndex={0}>
                   <ResponsiveContainer>
                     <PieChart>
                       <Pie data={riskStatusData} dataKey="count" nameKey="name" cx="50%" cy="50%" outerRadius={80} label>
@@ -1260,7 +1259,7 @@ export default function Dashboard() {
                 <DialogHeader>
                   <DialogTitle>Risques par Statut — Agrandi (Échap pour fermer)</DialogTitle>
                 </DialogHeader>
-                <div style={{ width: '100%', height: '80vh' }}>
+                <div className="w-full h-[80vh]">
                   <ResponsiveContainer>
                     <PieChart>
                       <Pie data={riskStatusData} dataKey="count" nameKey="name" cx="50%" cy="45%" outerRadius={220} label>
@@ -1290,7 +1289,7 @@ export default function Dashboard() {
             ) : (
             <Dialog>
               <DialogTrigger asChild>
-                <div style={{ width: '100%', height: 240, cursor: 'zoom-in' }} className="flex items-center focus:outline-none md:h-[260px]" tabIndex={0}>
+                <div className="w-full h-[240px] cursor-zoom-in flex items-center focus:outline-none md:h-[260px]" tabIndex={0}>
                   <ResponsiveContainer>
                     <BarChart data={riskCriticalityData} layout="vertical" margin={{ top: 16, right: 16, left: 80, bottom: 16 }}>
                       <CartesianGrid strokeDasharray="3 3" />
@@ -1311,7 +1310,7 @@ export default function Dashboard() {
                 <DialogHeader>
                   <DialogTitle>Risques par Criticité — Agrandi (Échap pour fermer)</DialogTitle>
                 </DialogHeader>
-                <div style={{ width: '100%', height: '80vh' }}>
+                <div className="w-full h-[80vh]">
                   <ResponsiveContainer>
                     <BarChart data={riskCriticalityData} layout="vertical" margin={{ top: 24, right: 32, left: 200, bottom: 24 }}>
                       <CartesianGrid strokeDasharray="3 3" />

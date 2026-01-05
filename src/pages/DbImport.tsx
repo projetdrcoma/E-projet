@@ -17,12 +17,20 @@ export default function DbImport() {
   const [departmentFilter, setDepartmentFilter] = useState<string>('__all__');
   const [projectSearch, setProjectSearch] = useState<string>('');
   const [file, setFile] = useState<File | null>(null);
-  const [previewRows, setPreviewRows] = useState<any[] | null>(null);
+  const [previewRows, setPreviewRows] = useState<Array<Record<string, unknown> & { __rowIndex: number; __errors?: string[] }> | null>(null);
   const [selectedRows, setSelectedRows] = useState<Record<number, boolean>>({});
   const [message, setMessage] = useState('');
-  const [result, setResult] = useState<any>(null);
+  const [result, setResult] = useState<unknown | null>(null);
   const [uploading, setUploading] = useState(false);
   const [clearing, setClearing] = useState(false);
+
+  const getErrorMessage = (err: unknown) => {
+    if (!err) return '';
+    if (typeof err === 'string') return err;
+    if (err instanceof Error) return err.message;
+    if (typeof err === 'object' && 'message' in err) return String((err as { message: unknown }).message);
+    return String(err);
+  };
 
   useEffect(() => {
     // reset project search when entity type changes
@@ -39,15 +47,15 @@ export default function DbImport() {
   }, [projects, entityType, managerFilter, departmentFilter]);
 
   // helpers to parse dates (accept dd/mm/yyyy) and percentages (e.g. '60%' or 0.6)
-  const parseDate = (val: any) => {
+  const parseDate = (val: unknown) => {
     if (val === null || val === undefined || val === '') return null;
     if (val instanceof Date && !isNaN(val.getTime())) return val.toISOString();
     const s = String(val).trim();
-    if (/^\d{4}[\-/]\d{2}[\-/]\d{2}/.test(s)) {
+    if (/^\d{4}[-/]\d{2}[-/]\d{2}/.test(s)) {
       const d = new Date(s);
       if (!isNaN(d.getTime())) return d.toISOString();
     }
-    const dm = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/);
+    const dm = s.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})$/);
     if (dm) {
       const day = dm[1].padStart(2, '0');
       const month = dm[2].padStart(2, '0');
@@ -61,7 +69,7 @@ export default function DbImport() {
     return null;
   };
 
-  const parseProgress = (val: any) => {
+  const parseProgress = (val: unknown) => {
     if (val === null || val === undefined || val === '') return 0;
     if (typeof val === 'number') {
       if (val > 0 && val <= 1) return Math.round(val * 100);
@@ -107,22 +115,22 @@ export default function DbImport() {
         const workbook = XLSX.read(arrayBuffer, { type: 'array' });
         const sheetName = workbook.SheetNames[0];
         const sheet = workbook.Sheets[sheetName];
-        const rows: any[] = XLSX.utils.sheet_to_json(sheet, { defval: '', header: 0, raw: false });
+        const rows = XLSX.utils.sheet_to_json(sheet, { defval: '', header: 0, raw: false }) as Array<Record<string, unknown>>;
 
-        const parsed = (rows || []).map((r: any, idx: number) => {
+        const parsed = (rows || []).map((r: Record<string, unknown>, idx: number) => {
           if (entityType === 'tasks') {
             const mapped = {
               __rowIndex: idx,
-              name: r.name || r.Name || '',
-              description: r.description || r.Description || '',
-              phase: r.phase || r.Phase || '',
-              progress: parseProgress(r.progress ?? r.Progress ?? r['Progress'] ?? ''),
-              due_date: parseDate(r.dueDate || r.due_date || r.DueDate || r.Due || r['Due Date']),
-              assignee: r.assignee || r.Assignee || '',
-              actual_start_date: parseDate(r.actualStartDate || r.actual_start_date || r.ActualStartDate),
-              actual_end_date: parseDate(r.actualEndDate || r.actual_end_date || r.ActualEndDate),
+              name: String(r['name'] ?? r['Name'] ?? ''),
+              description: String(r['description'] ?? r['Description'] ?? ''),
+              phase: String(r['phase'] ?? r['Phase'] ?? ''),
+              progress: parseProgress(r['progress'] ?? r['Progress'] ?? r['Progress'] ?? ''),
+              due_date: parseDate(r['dueDate'] ?? r['due_date'] ?? r['DueDate'] ?? r['Due'] ?? r['Due Date']),
+              assignee: String(r['assignee'] ?? r['Assignee'] ?? ''),
+              actual_start_date: parseDate(r['actualStartDate'] ?? r['actual_start_date'] ?? r['ActualStartDate']),
+              actual_end_date: parseDate(r['actualEndDate'] ?? r['actual_end_date'] ?? r['ActualEndDate']),
               project_id: projectId ? Number(projectId) : null,
-            } as any;
+            };
             const errors: string[] = [];
             if (!mapped.name || String(mapped.name).trim().length === 0) errors.push('name requis');
             if (mapped.progress != null && (isNaN(mapped.progress) || mapped.progress < 0 || mapped.progress > 100)) errors.push('progress doit être entre 0 et 100');
@@ -133,33 +141,52 @@ export default function DbImport() {
           if (entityType === 'risks') {
             const mapped = {
               __rowIndex: idx,
-              title: r.title || r.Title || r.name || r.Name || '',
-              description: r.description || r.Description || '',
-              status: r.status || r.Status || 'Ouvert',
-              criticality: r.criticality || r.Criticality || 'Moyenne',
-              date_identified: parseDate(r.dateIdentified || r.date_identified || r.DateIdentified),
-              project_id: r.projectId || r.project_id || (projectId ? Number(projectId) : null),
-            } as any;
+              title: String(r['title'] ?? r['Title'] ?? r['name'] ?? r['Name'] ?? ''),
+              description: String(r['description'] ?? r['Description'] ?? ''),
+              status: String(r['status'] ?? r['Status'] ?? 'Ouvert'),
+              impact_client: String(r['impactClient'] ?? r['impact_client'] ?? r['ImpactClient'] ?? 'modéré'),
+              impact_entreprise: String(r['impactEntreprise'] ?? r['impact_entreprise'] ?? r['ImpactEntreprise'] ?? 'modéré'),
+              impact_operations: String(r['impactOperations'] ?? r['impact_operations'] ?? r['ImpactOperations'] ?? 'modéré'),
+              probability: String(r['probability'] ?? r['Probability'] ?? 'modéré'),
+              criticality: String(r['criticality'] ?? r['Criticality'] ?? 'Modéré'),
+              mitigation: String(r['mitigation'] ?? r['Mitigation'] ?? ''),
+              date_identified: parseDate(r['dateIdentified'] ?? r['date_identified'] ?? r['DateIdentified']),
+              date_closed: parseDate(r['dateClosed'] ?? r['date_closed'] ?? r['DateClosed']),
+              preventive_measures: String(r['preventiveMeasures'] ?? r['preventive_measures'] ?? r['PreventiveMeasures'] ?? ''),
+              responsible_person: String(r['responsiblePerson'] ?? r['responsible_person'] ?? r['ResponsiblePerson'] ?? ''),
+              action_deadline: parseDate(r['actionDeadline'] ?? r['action_deadline'] ?? r['ActionDeadline']),
+              monitoring_method: String(r['monitoringMethod'] ?? r['monitoring_method'] ?? r['MonitoringMethod'] ?? ''),
+              effectiveness_rating: r['effectivenessRating'] ?? r['effectiveness_rating'] ?? r['EffectivenessRating'] ?? null,
+              observations: String(r['observations'] ?? r['Observations'] ?? ''),
+              project_id: r['projectId'] ?? r['project_id'] ?? (projectId ? Number(projectId) : null),
+            };
             const errors: string[] = [];
             if (!mapped.title || String(mapped.title).trim().length === 0) errors.push('title requis');
+            if (!['mineur', 'modéré', 'majeur'].includes(mapped.impact_client)) errors.push('impact_client doit être mineur/modéré/majeur');
+            if (!['mineur', 'modéré', 'majeur'].includes(mapped.impact_entreprise)) errors.push('impact_entreprise doit être mineur/modéré/majeur');
+            if (!['mineur', 'modéré', 'majeur'].includes(mapped.impact_operations)) errors.push('impact_operations doit être mineur/modéré/majeur');
+            if (!['mineur', 'modéré', 'majeur'].includes(mapped.probability)) errors.push('probability doit être mineur/modéré/majeur');
+            if (mapped.effectiveness_rating && !['Très faible', 'Faible', 'Modéré', 'Élevé', 'Très élevé'].includes(mapped.effectiveness_rating)) {
+              errors.push('effectiveness_rating invalide');
+            }
             return { ...mapped, __errors: errors };
           }
 
           // projects mapping
           const mapped = {
             __rowIndex: idx,
-            name: r.name || r.Name || '',
-            description: r.description || r.Description || '',
-            department: r.department || r.Department || '',
-            project_manager: r.projectManager || r.project_manager || r.ProjectManager || '',
-            type: r.type || r.Type || '',
-            milestone: r.milestone || r.Milestone || '',
-            status: r.status || r.Status || 'Non commencé',
-            planned_start_date: parseDate(r.plannedStartDate || r.planned_start_date || r.PlannedStartDate),
-            planned_end_date: parseDate(r.plannedEndDate || r.planned_end_date || r.PlannedEndDate),
-            actual_start_date: parseDate(r.actualStartDate || r.actual_start_date || r.ActualStartDate),
-            actual_end_date: parseDate(r.actualEndDate || r.actual_end_date || r.ActualEndDate),
-          } as any;
+            name: String(r['name'] ?? r['Name'] ?? ''),
+            description: String(r['description'] ?? r['Description'] ?? ''),
+            department: String(r['department'] ?? r['Department'] ?? ''),
+            project_manager: String(r['projectManager'] ?? r['project_manager'] ?? r['ProjectManager'] ?? ''),
+            type: String(r['type'] ?? r['Type'] ?? ''),
+            milestone: String(r['milestone'] ?? r['Milestone'] ?? ''),
+            status: String(r['status'] ?? r['Status'] ?? 'Non commencé'),
+            planned_start_date: parseDate(r['plannedStartDate'] ?? r['planned_start_date'] ?? r['PlannedStartDate']),
+            planned_end_date: parseDate(r['plannedEndDate'] ?? r['planned_end_date'] ?? r['PlannedEndDate']),
+            actual_start_date: parseDate(r['actualStartDate'] ?? r['actual_start_date'] ?? r['ActualStartDate']),
+            actual_end_date: parseDate(r['actualEndDate'] ?? r['actual_end_date'] ?? r['ActualEndDate']),
+          };
           const errors: string[] = [];
           if (!mapped.name || String(mapped.name).trim().length === 0) errors.push('name requis');
           if (mapped.planned_start_date && isNaN(new Date(mapped.planned_start_date).getTime())) errors.push('plannedStartDate invalide');
@@ -173,20 +200,20 @@ export default function DbImport() {
         parsed.forEach((r) => { sel[r.__rowIndex] = (r.__errors || []).length === 0; });
         setSelectedRows(sel);
         setMessage('Prévisualisation prête');
-      } catch (e: any) {
+      } catch (e) {
         console.error('Preview parse failed', e);
-        setMessage(`Impossible de prévisualiser le fichier: ${e?.message || String(e)}`);
+        setMessage(`Impossible de prévisualiser le fichier: ${(e as Error)?.message || String(e)}`);
         setPreviewRows(null);
         setSelectedRows({});
       }
     })();
-  }, [file, projectId]);
+  }, [file, projectId, entityType]);
 
   const downloadTemplate = async () => {
     try {
       setMessage('Génération du template...');
       let headers: string[] = [];
-      let exampleRow: any[] = [];
+      let exampleRow: string[] = [];
       if (entityType === 'tasks') {
         headers = ['name','description','phase','progress','dueDate','assignee','actualStartDate','actualEndDate'];
         // example dates in dd/mm/yyyy
@@ -196,9 +223,8 @@ export default function DbImport() {
         // example dates in dd/mm/yyyy
         exampleRow = ['Example project','Une description','SERVICE CLIENTS','Mamy Hery','TTM','PLANIFICATION DU PROJET (T-1/T0)','En cours','01/10/2025','31/12/2025','',''];
       } else {
-        // fallback no-op (risks handled by separate function)
-        headers = [];
-        exampleRow = [];
+        // risks handled by separate function
+        return downloadTemplateRisk();
       }
       const aoa = [headers, exampleRow];
       const ws = XLSX.utils.aoa_to_sheet(aoa);
@@ -219,7 +245,7 @@ export default function DbImport() {
 
       setMessage('Template généré. Vérifiez vos téléchargements.');
     } catch (err) {
-      // fallback message
+      console.error('Template generation failed', err);
       setMessage('Impossible de générer le template côté client.');
     }
   };
@@ -227,10 +253,29 @@ export default function DbImport() {
   // Dedicated template generator for risks
   const downloadTemplateRisk = async () => {
     try {
+      console.log('Generating risk template with 17 columns...');
       setMessage('Génération du template Risques...');
-      const headers = ['title','description','status','criticality','dateIdentified','projectId'];
-      const example = ['Panne critique','Impact majeur sur la production','Ouvert','Critique','01/10/2025',''];
+      const headers = [
+        'title','description','status','impactClient','impactEntreprise','impactOperations','probability',
+        'criticality','mitigation','dateIdentified','dateClosed',
+        'preventiveMeasures','responsiblePerson','actionDeadline','monitoringMethod','effectivenessRating','observations'
+      ];
+      console.log('📊 Headers count:', headers.length);
+      
+      const example = [
+        'Panne critique','Impact majeur sur la production','Ouvert','majeur','majeur','majeur','majeur',
+        'Critique','Mettre en place un plan de continuité','01/10/2025','',
+        'Formation du personnel, mise à jour des procédures','Jean Dupont','15/11/2025','Réunion mensuelle de suivi','Élevé','Risque maîtrisé'
+      ];
+      console.log('📋 Example count:', example.length);
+      
+      // Vérification de cohérence
+      if (headers.length !== example.length) {
+        console.error('❌ Headers and example arrays have different lengths!', headers.length, 'vs', example.length);
+        throw new Error(`Incohérence des données: ${headers.length} colonnes vs ${example.length} valeurs d'exemple`);
+      }
       const aoa = [headers, example];
+      console.log('AOA dimensions:', aoa.length, 'rows,', aoa[0].length, 'columns');
       const ws = XLSX.utils.aoa_to_sheet(aoa);
       const wb = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(wb, ws, 'template');
@@ -244,8 +289,10 @@ export default function DbImport() {
       a.click();
       a.remove();
       URL.revokeObjectURL(url);
+      console.log('Risk template downloaded successfully');
       setMessage('Template Risques généré.');
     } catch (e) {
+      console.error('Error generating risk template:', e);
       setMessage('Impossible de générer le template Risques');
     }
   };
@@ -269,7 +316,7 @@ export default function DbImport() {
       const sheet = workbook.Sheets[sheetName];
 
     // Parse rows; use raw:false for consistent strings
-    const rows: any[] = XLSX.utils.sheet_to_json(sheet, { defval: '', header: 0, raw: false });
+    const rows = XLSX.utils.sheet_to_json(sheet, { defval: '', header: 0, raw: false }) as Array<Record<string, unknown>>;
       if (!rows || rows.length === 0) {
         setMessage('Le fichier ne contient aucune ligne.');
         setUploading(false);
@@ -277,7 +324,7 @@ export default function DbImport() {
       }
 
       // if previewRows exists, use selected rows; otherwise fallback to parsing again
-      let toInsert: any[] = [];
+      let toInsert: Array<Record<string, unknown>> = [];
       if (previewRows && Object.keys(selectedRows).length > 0) {
         if (entityType === 'tasks') {
           toInsert = previewRows.filter(r => selectedRows[r.__rowIndex]).map(r => ({
@@ -310,50 +357,74 @@ export default function DbImport() {
             title: r.title,
             description: r.description || null,
             status: r.status || 'Ouvert',
-            criticality: r.criticality || 'Moyenne',
+            impact_client: r.impact_client || 'modéré',
+            impact_entreprise: r.impact_entreprise || 'modéré',
+            impact_operations: r.impact_operations || 'modéré',
+            probability: r.probability || 'modéré',
+            criticality: r.criticality || 'Modéré',
+            mitigation: r.mitigation || null,
             date_identified: r.date_identified || null,
+            date_closed: r.date_closed || null,
+            preventive_measures: r.preventive_measures || null,
+            responsible_person: r.responsible_person || null,
+            action_deadline: r.action_deadline || null,
+            monitoring_method: r.monitoring_method || null,
+            effectiveness_rating: r.effectiveness_rating || null,
+            observations: r.observations || null,
             project_id: r.project_id || (projectId ? Number(projectId) : null),
           }));
         }
       } else {
         // fallback: use the previous mapping
         if (entityType === 'tasks') {
-          const mapped = rows.map((r: any) => ({
-            name: r.name || r.Name || '',
-            description: r.description || r.Description || '',
-            phase: r.phase || r.Phase || '',
-            progress: parseProgress(r.progress ?? r.Progress ?? ''),
-            due_date: parseDate(r.dueDate || r.due_date || r.DueDate || r.Due || r['Due Date']),
-            assignee: r.assignee || r.Assignee || '',
-            actual_start_date: parseDate(r.actualStartDate || r.actual_start_date || r.ActualStartDate),
-            actual_end_date: parseDate(r.actualEndDate || r.actual_end_date || r.ActualEndDate),
+          const mapped = rows.map((r) => ({
+            name: String(r['name'] ?? r['Name'] ?? ''),
+            description: String(r['description'] ?? r['Description'] ?? ''),
+            phase: String(r['phase'] ?? r['Phase'] ?? ''),
+            progress: parseProgress(r['progress'] ?? r['Progress'] ?? ''),
+            due_date: parseDate(r['dueDate'] ?? r['due_date'] ?? r['DueDate'] ?? r['Due'] ?? r['Due Date']),
+            assignee: String(r['assignee'] ?? r['Assignee'] ?? ''),
+            actual_start_date: parseDate(r['actualStartDate'] ?? r['actual_start_date'] ?? r['ActualStartDate']),
+            actual_end_date: parseDate(r['actualEndDate'] ?? r['actual_end_date'] ?? r['ActualEndDate']),
             project_id: Number(projectId),
-          })).filter((row: any) => row.name && row.name.length > 0);
+          })).filter((row) => row.name.trim().length > 0);
           toInsert = mapped;
         } else if (entityType === 'projects') {
-          const mapped = rows.map((r: any) => ({
-            name: r.name || r.Name || '',
-            description: r.description || r.Description || '',
-            department: r.department || r.Department || null,
-            project_manager: r.projectManager || r.project_manager || r.ProjectManager || null,
-            type: r.type || r.Type || null,
-            milestone: r.milestone || r.Milestone || null,
-            status: r.status || r.Status || 'Non commencé',
-            planned_start_date: parseDate(r.plannedStartDate || r.planned_start_date || r.PlannedStartDate),
-            planned_end_date: parseDate(r.plannedEndDate || r.planned_end_date || r.PlannedEndDate),
-            actual_start_date: parseDate(r.actualStartDate || r.actual_start_date || r.ActualStartDate),
-            actual_end_date: parseDate(r.actualEndDate || r.actual_end_date || r.ActualEndDate),
-          })).filter((row: any) => row.name && row.name.length > 0);
+          const mapped = rows.map((r) => ({
+            name: String(r['name'] ?? r['Name'] ?? ''),
+            description: String(r['description'] ?? r['Description'] ?? ''),
+            department: (r['department'] ?? r['Department'] ?? null) as unknown,
+            project_manager: (r['projectManager'] ?? r['project_manager'] ?? r['ProjectManager'] ?? null) as unknown,
+            type: (r['type'] ?? r['Type'] ?? null) as unknown,
+            milestone: (r['milestone'] ?? r['Milestone'] ?? null) as unknown,
+            status: String(r['status'] ?? r['Status'] ?? 'Non commencé'),
+            planned_start_date: parseDate(r['plannedStartDate'] ?? r['planned_start_date'] ?? r['PlannedStartDate']),
+            planned_end_date: parseDate(r['plannedEndDate'] ?? r['planned_end_date'] ?? r['PlannedEndDate']),
+            actual_start_date: parseDate(r['actualStartDate'] ?? r['actual_start_date'] ?? r['ActualStartDate']),
+            actual_end_date: parseDate(r['actualEndDate'] ?? r['actual_end_date'] ?? r['ActualEndDate']),
+          })).filter((row) => row.name.trim().length > 0);
           toInsert = mapped;
         } else if (entityType === 'risks') {
-          const mapped = rows.map((r: any) => ({
-            title: r.title || r.Title || r.name || r.Name || '',
-            description: r.description || r.Description || '',
-            status: r.status || r.Status || 'Ouvert',
-            criticality: r.criticality || r.Criticality || 'Moyenne',
-            date_identified: parseDate(r.dateIdentified || r.date_identified || r.DateIdentified),
-            project_id: r.projectId || r.project_id || (projectId ? Number(projectId) : null),
-          })).filter((row: any) => row.title && String(row.title).length > 0);
+          const mapped = rows.map((r) => ({
+            title: String(r['title'] ?? r['Title'] ?? r['name'] ?? r['Name'] ?? ''),
+            description: String(r['description'] ?? r['Description'] ?? ''),
+            status: String(r['status'] ?? r['Status'] ?? 'Ouvert'),
+            impact_client: String(r['impactClient'] ?? r['impact_client'] ?? r['ImpactClient'] ?? 'modéré'),
+            impact_entreprise: String(r['impactEntreprise'] ?? r['impact_entreprise'] ?? r['ImpactEntreprise'] ?? 'modéré'),
+            impact_operations: String(r['impactOperations'] ?? r['impact_operations'] ?? r['ImpactOperations'] ?? 'modéré'),
+            probability: String(r['probability'] ?? r['Probability'] ?? 'modéré'),
+            criticality: String(r['criticality'] ?? r['Criticality'] ?? 'Modéré'),
+            mitigation: String(r['mitigation'] ?? r['Mitigation'] ?? ''),
+            date_identified: parseDate(r['dateIdentified'] ?? r['date_identified'] ?? r['DateIdentified']),
+            date_closed: parseDate(r['dateClosed'] ?? r['date_closed'] ?? r['DateClosed']),
+            preventive_measures: String(r['preventiveMeasures'] ?? r['preventive_measures'] ?? r['PreventiveMeasures'] ?? ''),
+            responsible_person: String(r['responsiblePerson'] ?? r['responsible_person'] ?? r['ResponsiblePerson'] ?? ''),
+            action_deadline: parseDate(r['actionDeadline'] ?? r['action_deadline'] ?? r['ActionDeadline']),
+            monitoring_method: String(r['monitoringMethod'] ?? r['monitoring_method'] ?? r['MonitoringMethod'] ?? ''),
+            effectiveness_rating: r['effectivenessRating'] ?? r['effectiveness_rating'] ?? r['EffectivenessRating'] ?? null,
+            observations: String(r['observations'] ?? r['Observations'] ?? ''),
+            project_id: r['projectId'] ?? r['project_id'] ?? (projectId ? Number(projectId) : null),
+          })).filter((row) => row.title.trim().length > 0);
           toInsert = mapped;
         }
       }
@@ -365,18 +436,24 @@ export default function DbImport() {
       }
 
       setMessage(`Import de ${toInsert.length} lignes...`);
-      let inserted: any = null;
-      let error: any = null;
+      let inserted: unknown[] | null = null;
+      let error: unknown = null;
       if (entityType === 'tasks') {
-        ({ data: inserted, error } = await supabase.from('tasks').insert(toInsert).select());
+        const res = await supabase.from('tasks').insert(toInsert).select();
+        inserted = (res.data as unknown[] | null) ?? null;
+        error = res.error;
       } else if (entityType === 'projects') {
-        ({ data: inserted, error } = await supabase.from('projects').insert(toInsert).select());
+        const res = await supabase.from('projects').insert(toInsert).select();
+        inserted = (res.data as unknown[] | null) ?? null;
+        error = res.error;
       } else if (entityType === 'risks') {
-        ({ data: inserted, error } = await supabase.from('risks').insert(toInsert).select());
+        const res = await supabase.from('risks').insert(toInsert).select();
+        inserted = (res.data as unknown[] | null) ?? null;
+        error = res.error;
       }
       if (error) {
         console.error('Import error', error);
-        setMessage(`Erreur lors de l'import: ${error.message}`);
+        setMessage(`Erreur lors de l'import: ${getErrorMessage(error)}`);
         setResult({ error });
         setUploading(false);
         return;
@@ -387,13 +464,16 @@ export default function DbImport() {
         setMessage(`Import réussi: ${(inserted || []).length} tâches insérées.`);
         if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('task:updated', { detail: { projectId } }));
         try { await persistMinActualStartDate(projectId); } catch (e) { console.warn('persist min after import failed', e); }
-      } else {
+      } else if (entityType === 'projects') {
         setMessage(`Import réussi: ${(inserted || []).length} projets insérés.`);
         if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('projects:imported', { detail: { count: (inserted || []).length } }));
+      } else {
+        setMessage(`Import réussi: ${(inserted || []).length} risques insérés.`);
+        if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('risks:updated', { detail: { projectId } }));
       }
-    } catch (err: any) {
+    } catch (err) {
       console.error('Upload failed', err);
-      setMessage(`Erreur lors de l'import: ${err?.message || String(err)}`);
+      setMessage(`Erreur lors de l'import: ${(err as Error)?.message || String(err)}`);
       setResult({ error: String(err) });
     } finally {
       setUploading(false);
@@ -420,13 +500,18 @@ export default function DbImport() {
   const exportEBs = async () => {
     try {
       setMessage('Export EB...');
-      const { data: rows } = await supabase.from('ebs').select('*');
+      const { data } = await supabase.from('ebs').select('*');
+      const rows = (data ?? []) as Array<Record<string, unknown>>;
       if (!rows || rows.length === 0) { setMessage('Aucun EB à exporter'); return; }
-      const aoa = [] as any[];
+      const aoa: Array<Array<unknown>> = [];
       const headers = ['id','reference','department','requester','description','objective','impacted_tool','impact_if_not_treated','request_type','status','validator_name','validator_role','validation_date','project_id','created_at'];
       aoa.push(headers);
-      (rows || []).forEach((r:any) => {
-        aoa.push([r.id, r.reference, r.department, r.requester, r.description, r.objective, r.impacted_tool, r.impact_if_not_treated, r.request_type, r.status, r.validator_name, r.validator_role, r.validation_date, r.project_id, r.created_at]);
+      (rows || []).forEach((r) => {
+        aoa.push([
+          r['id'], r['reference'], r['department'], r['requester'], r['description'], r['objective'],
+          r['impacted_tool'], r['impact_if_not_treated'], r['request_type'], r['status'],
+          r['validator_name'], r['validator_role'], r['validation_date'], r['project_id'], r['created_at'],
+        ]);
       });
       const ws = XLSX.utils.aoa_to_sheet(aoa);
       const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'ebs');
@@ -434,21 +519,27 @@ export default function DbImport() {
       const blob = new Blob([wbout], { type: 'application/octet-stream' });
       const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = 'phase-glide-ebs.xlsx'; document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
       setMessage('Export EB généré.');
-    } catch (e:any) { setMessage('Export EB échoué: ' + (e?.message||String(e))); }
+    } catch (e) { setMessage('Export EB échoué: ' + ((e as Error)?.message||String(e))); }
   };
 
   // Generic exporter for any table name
   const exportTable = async (tableName: string) => {
     try {
       setMessage(`Export ${tableName} en cours...`);
-      let rows: any[] | null = null;
-      let error: any = null;
+      let rows: Array<Record<string, unknown>> | null = null;
+      let error: unknown = null;
       if (tableName === 'projects') {
-        ({ data: rows, error } = await supabase.from('projects').select('*, tasks(*), slippages(*)'));
+        const res = await supabase.from('projects').select('*, tasks(*), slippages(*)');
+        rows = (res.data as Array<Record<string, unknown>> | null) ?? null;
+        error = res.error;
       } else if (tableName === 'tasks') {
-        ({ data: rows, error } = await supabase.from('tasks').select('*'));
+        const res = await supabase.from('tasks').select('*');
+        rows = (res.data as Array<Record<string, unknown>> | null) ?? null;
+        error = res.error;
       } else {
-        ({ data: rows, error } = await supabase.from(tableName).select('*'));
+        const res = await supabase.from(tableName).select('*');
+        rows = (res.data as Array<Record<string, unknown>> | null) ?? null;
+        error = res.error;
       }
       if (error) throw error;
       if (!rows || rows.length === 0) {
@@ -460,25 +551,25 @@ export default function DbImport() {
       let headers: string[];
       if (tableName === 'projects') {
         const computedCols = ['taux_avancement_pct','delai_consomme_pct','duree_retard_j'];
-        const first = rows[0] as Record<string, any>;
+        const first = rows[0] as Record<string, unknown>;
         headers = [...Object.keys(first), ...computedCols];
       } else if (tableName === 'tasks') {
-        const first = rows[0] as Record<string, any>;
+        const first = rows[0] as Record<string, unknown>;
         headers = [...Object.keys(first), 'statut_deduit'];
       } else {
-        const first = rows[0] as Record<string, any>;
+        const first = rows[0] as Record<string, unknown>;
         headers = Object.keys(first);
       }
 
       // Convert rows to plain values and normalize Dates
-      const aoa: any[] = [];
+      const aoa: Array<Array<unknown>> = [];
       aoa.push(headers);
-      rows.forEach((r: any) => {
+      rows.forEach((r: Record<string, unknown>) => {
         let augmented = r;
         if (tableName === 'projects') {
           // Try to load configured weights from localStorage (optional); fallback to defaults inside helper
-          let weights: any = undefined;
-          try { weights = JSON.parse(localStorage.getItem('pg:phaseWeights') || 'null') || undefined; } catch {}
+          let weights: unknown = undefined;
+          try { weights = JSON.parse(localStorage.getItem('pg:phaseWeights') || 'null') || undefined; } catch (e) { console.warn('parse weights failed', e); }
           const progress = Math.max(0, Math.min(100, Math.round(computeProjectProgressWeighted(augmented, weights) || 0)));
           const timeConsumed = Math.max(0, Math.min(100, Math.round(computeTimeConsumed(augmented) || 0)));
           const delayDays = Math.max(0, Math.floor(computeDelayDays(augmented) || 0));
@@ -489,7 +580,7 @@ export default function DbImport() {
           augmented = { ...r, statut_deduit: statut };
         }
         const row = headers.map(h => {
-          const v = (augmented as any)[h];
+          const v = (augmented as Record<string, unknown>)[h];
           if (v === null || v === undefined) return '';
           if (v instanceof Date) return v.toISOString();
           return typeof v === 'object' ? JSON.stringify(v) : String(v);
@@ -504,9 +595,9 @@ export default function DbImport() {
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a'); a.href = url; a.download = `phase-glide-${tableName}.xlsx`; document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
       setMessage(`Export ${tableName} généré.`);
-    } catch (e: any) {
+    } catch (e) {
       console.error('exportTable error', e);
-      setMessage(`Export ${tableName} échoué: ${e?.message || String(e)}`);
+      setMessage(`Export ${tableName} échoué: ${(e as Error)?.message || String(e)}`);
     }
   };
 
@@ -517,8 +608,8 @@ export default function DbImport() {
       const wb = XLSX.utils.book_new();
       for (const tableName of tables) {
         try {
-          let rows: any[] | null = null;
-          let error: any = null;
+          let rows: Array<Record<string, unknown>> | null = null;
+          let error: unknown = null;
           if (tableName === 'projects') {
             ({ data: rows, error } = await supabase.from('projects').select('*, tasks(*), slippages(*)'));
           } else if (tableName === 'tasks') {
@@ -539,7 +630,7 @@ export default function DbImport() {
 
           // compute union of keys; if projects, add computed metrics
           const headerSet = new Set<string>();
-          rows.forEach((r: any) => Object.keys(r || {}).forEach(k => headerSet.add(k)));
+          rows.forEach((r: Record<string, unknown>) => Object.keys(r || {}).forEach(k => headerSet.add(k)));
           if (tableName === 'projects') {
             headerSet.add('taux_avancement_pct');
             headerSet.add('delai_consomme_pct');
@@ -549,24 +640,24 @@ export default function DbImport() {
           }
           const headers = Array.from(headerSet);
 
-          const aoa: any[] = [];
+          const aoa: Array<Array<unknown>> = [];
           aoa.push(headers);
-          rows.forEach((r: any) => {
-            let augmented = r;
+          rows.forEach((r: Record<string, unknown>) => {
+            let augmented: Record<string, unknown> = r;
             if (tableName === 'projects') {
-              let weights: any = undefined;
-              try { weights = JSON.parse(localStorage.getItem('pg:phaseWeights') || 'null') || undefined; } catch {}
+              let weights: unknown = undefined;
+              try { weights = JSON.parse(localStorage.getItem('pg:phaseWeights') || 'null') || undefined; } catch (e) { console.warn('parse weights failed', e); }
               const progress = Math.max(0, Math.min(100, Math.round(computeProjectProgressWeighted(augmented, weights) || 0)));
               const timeConsumed = Math.max(0, Math.min(100, Math.round(computeTimeConsumed(augmented) || 0)));
               const delayDays = Math.max(0, Math.floor(computeDelayDays(augmented) || 0));
               augmented = { ...r, taux_avancement_pct: progress, delai_consomme_pct: timeConsumed, duree_retard_j: delayDays };
             } else if (tableName === 'tasks') {
-              const p = Number(r.progress ?? 0);
+              const p = Number(r['progress'] ?? 0);
               const statut = p >= 100 ? 'Terminé' : (p > 0 ? 'En cours' : 'Non commencé');
               augmented = { ...r, statut_deduit: statut };
             }
             const row = headers.map(h => {
-              const v = (augmented as any)[h];
+              const v = (augmented as Record<string, unknown>)[h];
               if (v === null || v === undefined) return '';
               if (v instanceof Date) return v.toISOString();
               return typeof v === 'object' ? JSON.stringify(v) : String(v);
@@ -575,7 +666,7 @@ export default function DbImport() {
           });
           const ws = XLSX.utils.aoa_to_sheet(aoa);
           XLSX.utils.book_append_sheet(wb, ws, tableName.substring(0,31)); // sheet names max 31 chars
-        } catch (e:any) {
+        } catch (e) {
           console.error('exportAllTables inner error for', tableName, e);
         }
       }
@@ -585,9 +676,9 @@ export default function DbImport() {
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a'); a.href = url; a.download = `phase-glide-all-tables.xlsx`; document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
       setMessage('Export multi-tables généré.');
-    } catch (e:any) {
+    } catch (e) {
       console.error('exportAllTables error', e);
-      setMessage('Export multi-tables échoué: ' + (e?.message || String(e)));
+      setMessage('Export multi-tables échoué: ' + ((e as Error)?.message || String(e)));
     }
   };
 
@@ -626,9 +717,9 @@ export default function DbImport() {
         window.dispatchEvent(new CustomEvent('task:updated', { detail: { projectId } }));
       }
       try { await persistMinActualStartDate(projectId); } catch (e) { console.warn('persist min after clear failed', e); }
-    } catch (err: any) {
+    } catch (err) {
       console.error('clearProjectTasks failed', err);
-      setMessage(`Erreur lors de la suppression: ${err?.message || String(err)}`);
+      setMessage(`Erreur lors de la suppression: ${(err as Error)?.message || String(err)}`);
       setResult({ error: String(err) });
     } finally {
       setClearing(false);
@@ -651,9 +742,9 @@ export default function DbImport() {
       setResult({ deletedCount: (data || []).length, deleted: data });
       setMessage(`Suppression réussie: ${(data || []).length} projets supprimés.`);
       if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('projects:cleared', { detail: {} }));
-    } catch (e:any) {
+    } catch (e) {
       console.error('clearProjects failed', e);
-      setMessage(`Erreur lors de la suppression: ${e?.message || String(e)}`);
+      setMessage(`Erreur lors de la suppression: ${(e as Error)?.message || String(e)}`);
       setResult({ error: String(e) });
     } finally {
       setClearing(false);
@@ -675,9 +766,9 @@ export default function DbImport() {
       }
       setResult({ deletedCount: (data || []).length, deleted: data });
       setMessage(`Suppression réussie: ${(data || []).length} risques supprimés.`);
-    } catch (e:any) {
+    } catch (e) {
       console.error('clearRisks failed', e);
-      setMessage(`Erreur lors de la suppression: ${e?.message || String(e)}`);
+      setMessage(`Erreur lors de la suppression: ${(e as Error)?.message || String(e)}`);
       setResult({ error: String(e) });
     } finally {
       setClearing(false);
@@ -717,8 +808,8 @@ export default function DbImport() {
             continue;
           }
           totalDeleted += (data || []).length;
-        } catch (e:any) {
-          console.warn(`Erreur pendant la suppression de ${t}:`, e?.message || String(e));
+        } catch (e) {
+          console.warn(`Erreur pendant la suppression de ${t}:`, (e as Error)?.message || String(e));
         }
       }
 
@@ -732,9 +823,9 @@ export default function DbImport() {
         window.dispatchEvent(new CustomEvent('projects:cleared', { detail: {} }));
         window.dispatchEvent(new CustomEvent('task:updated', { detail: { projectId: null } }));
       }
-    } catch (e:any) {
+    } catch (e) {
       console.error('clearAllData failed', e);
-      setMessage(`Erreur lors de la réinitialisation: ${e?.message || String(e)}`);
+      setMessage(`Erreur lors de la réinitialisation: ${getErrorMessage(e)}`);
     } finally {
       setClearing(false);
     }
@@ -810,17 +901,26 @@ export default function DbImport() {
         )}
         <div className="mt-2">
           <Label>Template</Label>
-          <div className="flex gap-2 mt-2">
-            <Button onClick={() => entityType === 'risks' ? downloadTemplateRisk() : downloadTemplate()}>
+          <div className="flex gap-2 mt-2 items-center">
+            <Button 
+              onClick={() => (entityType === 'risks' ? downloadTemplateRisk() : downloadTemplate())}
+            >
               Télécharger le template XLSX
             </Button>
+            <span className="text-sm text-muted-foreground">
+              {entityType === 'tasks'
+                ? 'Template Tâches (8 colonnes)'
+                : entityType === 'projects'
+                  ? 'Template Projets (11 colonnes)'
+                  : 'Template Risques (17 colonnes)'}
+            </span>
           </div>
         </div>
       </div>
 
       <div className="mb-4">
         <Label>Fichier XLSX rempli</Label>
-        <Input type="file" accept=".xlsx, .xls" onChange={(e:any) => setFile(e.target.files?.[0] ?? null)} />
+        <Input type="file" accept=".xlsx, .xls" onChange={(e: React.ChangeEvent<HTMLInputElement>) => setFile(e.target.files?.[0] ?? null)} />
       </div>
 
       {previewRows && (
@@ -829,13 +929,13 @@ export default function DbImport() {
           <div className="flex gap-2 mb-2">
             <Button onClick={() => {
               const sel: Record<number, boolean> = {};
-              previewRows.forEach((r:any) => sel[r.__rowIndex] = true);
+              previewRows.forEach((r: Record<string, unknown> & { __rowIndex: number }) => sel[r.__rowIndex] = true);
               setSelectedRows(sel);
             }}>Tout sélectionner</Button>
             <Button onClick={() => setSelectedRows({})}>Tout désélectionner</Button>
             <Button onClick={() => {
               const sel: Record<number, boolean> = {};
-              previewRows.forEach((r:any) => sel[r.__rowIndex] = (r.__errors || []).length === 0);
+              previewRows.forEach((r: Record<string, unknown> & { __rowIndex: number; __errors?: string[] }) => sel[r.__rowIndex] = (r.__errors || []).length === 0);
               setSelectedRows(sel);
             }}>Sélectionner valides</Button>
           </div>
@@ -858,10 +958,10 @@ export default function DbImport() {
                   </tr>
                 </thead>
                 <tbody>
-                  {previewRows.map((r:any) => (
+                  {previewRows.map((r) => (
                     <tr key={r.__rowIndex} className={(r.__errors || []).length ? 'opacity-70' : ''}>
                       <td className="p-1 align-top">{r.__rowIndex + 1}</td>
-                      <td className="p-1 align-top"><input type="checkbox" checked={!!selectedRows[r.__rowIndex]} onChange={(e) => setSelectedRows(prev => ({ ...prev, [r.__rowIndex]: e.target.checked }))} /></td>
+                      <td className="p-1 align-top"><input type="checkbox" aria-label="Sélectionner cette tâche" checked={!!selectedRows[r.__rowIndex]} onChange={(e) => setSelectedRows(prev => ({ ...prev, [r.__rowIndex]: e.target.checked }))} /></td>
                       <td className="p-1 align-top">{r.name}</td>
                       <td className="p-1 align-top">{r.phase}</td>
                       <td className="p-1 align-top">{r.progress}</td>
@@ -892,10 +992,10 @@ export default function DbImport() {
                   </tr>
                 </thead>
                 <tbody>
-                  {previewRows.map((r:any) => (
+                  {previewRows.map((r) => (
                     <tr key={r.__rowIndex} className={(r.__errors || []).length ? 'opacity-70' : ''}>
                       <td className="p-1 align-top">{r.__rowIndex + 1}</td>
-                      <td className="p-1 align-top"><input type="checkbox" checked={!!selectedRows[r.__rowIndex]} onChange={(e) => setSelectedRows(prev => ({ ...prev, [r.__rowIndex]: e.target.checked }))} /></td>
+                      <td className="p-1 align-top"><input type="checkbox" aria-label="Sélectionner ce projet" checked={!!selectedRows[r.__rowIndex]} onChange={(e) => setSelectedRows(prev => ({ ...prev, [r.__rowIndex]: e.target.checked }))} /></td>
                       <td className="p-1 align-top">{r.name}</td>
                       <td className="p-1 align-top">{r.department}</td>
                       <td className="p-1 align-top">{r.project_manager}</td>
@@ -924,10 +1024,10 @@ export default function DbImport() {
                   </tr>
                 </thead>
                 <tbody>
-                  {previewRows.map((r:any) => (
+                  {previewRows.map((r) => (
                     <tr key={r.__rowIndex} className={(r.__errors || []).length ? 'opacity-70' : ''}>
                       <td className="p-1 align-top">{r.__rowIndex + 1}</td>
-                      <td className="p-1 align-top"><input type="checkbox" checked={!!selectedRows[r.__rowIndex]} onChange={(e) => setSelectedRows(prev => ({ ...prev, [r.__rowIndex]: e.target.checked }))} /></td>
+                      <td className="p-1 align-top"><input type="checkbox" aria-label="Sélectionner ce risque" checked={!!selectedRows[r.__rowIndex]} onChange={(e) => setSelectedRows(prev => ({ ...prev, [r.__rowIndex]: e.target.checked }))} /></td>
                       <td className="p-1 align-top">{r.title}</td>
                       <td className="p-1 align-top">{r.criticality}</td>
                       <td className="p-1 align-top">{r.status}</td>
@@ -993,7 +1093,7 @@ export default function DbImport() {
           <>Template attendu (projets) : colonnes `name,description,department,projectManager,type,milestone,status,plannedStartDate,plannedEndDate,actualStartDate,actualEndDate` — format des dates : jj/mm/aaaa</>
         )}
         {entityType === 'risks' && (
-          <>Template attendu (risques) : colonnes `title,description,status,criticality,dateIdentified,projectId` — format des dates : jj/mm/aaaa</>
+          <>Template attendu (risques) : colonnes `title,description,status,impactClient,impactEntreprise,impactOperations,probability,criticality,mitigation,dateIdentified,dateClosed,preventiveMeasures,responsiblePerson,actionDeadline,monitoringMethod,effectivenessRating,observations` — format des dates : jj/mm/aaaa</>
         )}
       </div>
     </div>

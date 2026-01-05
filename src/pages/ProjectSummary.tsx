@@ -2,14 +2,69 @@ import React, { useEffect, useState } from 'react';
 import { CenteredSpinner } from '@/components/ui/spinner';
 import { useParams, useNavigate } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
+import { Progress } from '@/components/ui/progress';
 import useLocalStorage from '@/hooks/useLocalStorage';
 import { computeProjectProgressWeighted } from '@/lib/projectUtils';
+import type { Project } from '@/types/project';
 import { computeTimeConsumed } from '@/lib/projectUtils';
+
+type TaskLike = {
+  id: string | number;
+  name?: string | null;
+  description?: string | null;
+  phase?: string | null;
+  progress?: number | string | null;
+  assignee?: string | null;
+  dueDate?: string | null;
+  due_date?: string | null;
+  plannedStartDate?: string | null;
+  plannedEndDate?: string | null;
+  planned_start_date?: string | null;
+  planned_end_date?: string | null;
+  actualStartDate?: string | null;
+  actualEndDate?: string | null;
+  actual_start_date?: string | null;
+  actual_end_date?: string | null;
+};
+
+type SlippageLike = {
+  days?: number | string | null;
+  [key: string]: unknown;
+};
+
+type ProjectLike = {
+  id?: string | number;
+  name?: string | null;
+  description?: string | null;
+  plannedStartDate?: string | null;
+  plannedEndDate?: string | null;
+  planned_start_date?: string | null;
+  planned_end_date?: string | null;
+  tasks?: TaskLike[];
+  slippages?: SlippageLike[];
+  progressHistory?: unknown[];
+  progress_history?: unknown[];
+};
+
+type SummaryShape = {
+  project: ProjectLike;
+  chartData: unknown[];
+  realized: TaskLike[];
+  inProgress: TaskLike[];
+  upcoming: TaskLike[];
+  slippages: SlippageLike[];
+};
+
+const toDate = (value: unknown): Date | null => {
+  if (!value) return null;
+  const d = new Date(String(value));
+  return Number.isNaN(d.getTime()) ? null : d;
+};
 
 export default function ProjectSummary() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const [summary, setSummary] = useState<any>(null);
+  const [summary, setSummary] = useState<SummaryShape | null>(null);
   const [from, setFrom] = useState<string>('');
   const [to, setTo] = useState<string>('');
   // per-panel date filters
@@ -21,7 +76,7 @@ export default function ProjectSummary() {
   const [upTo, setUpTo] = useState<string>('');
   const [loading, setLoading] = useState(false);
   // selectedSlippageId removed - summary page is read-only for slippages
-  const [weights] = useLocalStorage('pg:phaseWeights', undefined as any);
+  const [weights] = useLocalStorage<Partial<Record<string, number>>>('pg:phaseWeights', {});
 
   useEffect(() => {
     if (!id) return;
@@ -37,20 +92,41 @@ export default function ProjectSummary() {
         const { getProjectDetails } = await import('../lib/supabase');
         const data = await getProjectDetails(Number(id));
         // getProjectDetails returns the project with related arrays; synthesize the same summary shape
-        const project = data || {};
-        const tasks = project.tasks || [];
-        const inRange = (dateStr: any) => {
-          if (!dateStr) return false;
-          const dt = new Date(dateStr);
-          if (isNaN(dt.getTime())) return false;
-          if (from) { const f = new Date(from); if (dt < f) return false; }
-          if (to) { const t = new Date(to); if (dt > t) return false; }
+        const project: ProjectLike = (data || {}) as ProjectLike;
+        const tasks: TaskLike[] = Array.isArray(project.tasks) ? project.tasks : [];
+        const inRange = (dateStr: unknown) => {
+          const dt = toDate(dateStr);
+          if (!dt) return false;
+          if (from) {
+            const f = toDate(from);
+            if (f && dt < f) return false;
+          }
+          if (to) {
+            const t = toDate(to);
+            if (t && dt > t) return false;
+          }
           return true;
         };
-  const realized = tasks.filter((t:any) => (t.actualEndDate || t.actual_end_date) && inRange(t.actualEndDate || t.actual_end_date));
-  const inProgress = tasks.filter((t:any) => (Number(t.progress||0) > 0 && Number(t.progress||0) < 100) && (t.dueDate || t.due_date) && inRange(t.dueDate || t.due_date));
-  const upcoming = tasks.filter((t:any) => (Number(t.progress||0) === 0) && ((t.actualStartDate || t.actual_start_date) && inRange(t.actualStartDate || t.actual_start_date) || (project.plannedStartDate || project.planned_start_date) && inRange(project.plannedStartDate || project.planned_start_date)));
-  setSummary({ project, chartData: project.progressHistory || project.progress_history || [], realized, inProgress, upcoming, slippages: project.slippages || project.slippages || [] });
+        const realized = tasks.filter((t) => (t.actualEndDate || t.actual_end_date) && inRange(t.actualEndDate || t.actual_end_date));
+        const inProgress = tasks.filter((t) => {
+          const p = Number(t.progress || 0);
+          return (p > 0 && p < 100) && (t.dueDate || t.due_date) && inRange(t.dueDate || t.due_date);
+        });
+        const upcoming = tasks.filter((t) => {
+          const p = Number(t.progress || 0);
+          if (p !== 0) return false;
+          const startCandidate = t.actualStartDate || t.actual_start_date;
+          const plannedCandidate = project.plannedStartDate || project.planned_start_date;
+          return (startCandidate && inRange(startCandidate)) || (plannedCandidate && inRange(plannedCandidate));
+        });
+        setSummary({
+          project,
+          chartData: (project.progressHistory || project.progress_history || []) as unknown[],
+          realized,
+          inProgress,
+          upcoming,
+          slippages: Array.isArray(project.slippages) ? project.slippages : [],
+        });
       } catch (e) {
         console.error('Failed to load project summary from Supabase', e);
       }
@@ -65,8 +141,9 @@ export default function ProjectSummary() {
     const el = document.getElementById('project-summary-root');
     if (!el) return alert('Aperçu introuvable');
     try {
-      const html2pdf = (await import('html2pdf.js')).default;
-      // @ts-ignore
+      type Html2PdfChain = { from: (element: HTMLElement) => { save: (filename?: string) => void } };
+      type Html2PdfFactory = () => Html2PdfChain;
+      const html2pdf = (await import('html2pdf.js')).default as unknown as Html2PdfFactory;
       html2pdf().from(el).save(`project_${id}_summary.pdf`);
     } catch (e) {
       console.error('html2pdf not available', e);
@@ -83,24 +160,29 @@ export default function ProjectSummary() {
   if (!summary) return <div className="p-6 text-sm text-muted-foreground">Aucune donnée</div>;
 
   // helpers to filter lists by date
-  const inRange = (dateStr: any, f?: string, t?: string) => {
-    if (!dateStr) return false;
-    const dt = new Date(dateStr);
-    if (isNaN(dt.getTime())) return false;
-    if (f) { const fd = new Date(f); if (dt < fd) return false; }
-    if (t) { const td = new Date(t); if (dt > td) return false; }
+  const inRange = (dateStr: unknown, f?: string, t?: string) => {
+    const dt = toDate(dateStr);
+    if (!dt) return false;
+    if (f) {
+      const fd = toDate(f);
+      if (fd && dt < fd) return false;
+    }
+    if (t) {
+      const td = toDate(t);
+      if (td && dt > td) return false;
+    }
     return true;
   };
 
-  const realizedFiltered = (summary.realized || []).filter((task:any) => {
+  const realizedFiltered = (summary.realized || []).filter((task) => {
     if (!realizedFrom && !realizedTo) return true;
     return inRange(task.actualEndDate || task.actual_end_date, realizedFrom || undefined, realizedTo || undefined);
   });
-  const inProgressFiltered = (summary.inProgress || []).filter((task:any) => {
+  const inProgressFiltered = (summary.inProgress || []).filter((task) => {
     if (!inProgFrom && !inProgTo) return true;
     return inRange(task.dueDate || task.due_date, inProgFrom || undefined, inProgTo || undefined);
   });
-  const upcomingFiltered = (summary.upcoming || []).filter((task:any) => {
+  const upcomingFiltered = (summary.upcoming || []).filter((task) => {
     if (!upFrom && !upTo) return true;
     const dateToCheck = task.actualStartDate || task.actual_start_date || summary.project?.plannedStartDate || summary.project?.planned_start_date;
     return inRange(dateToCheck, upFrom || undefined, upTo || undefined);
@@ -117,15 +199,19 @@ export default function ProjectSummary() {
     let plannedSum = 0;
     let actualSum = 0;
     let actualCount = 0;
-    projectTasks.forEach((t:any) => {
-      if (t.plannedStartDate && t.plannedEndDate) {
-        const ps = new Date(t.plannedStartDate);
-        const pe = new Date(t.plannedEndDate);
+    projectTasks.forEach((t: TaskLike) => {
+      const psRaw = t.plannedStartDate || t.planned_start_date;
+      const peRaw = t.plannedEndDate || t.planned_end_date;
+      if (psRaw && peRaw) {
+        const ps = new Date(psRaw);
+        const pe = new Date(peRaw);
         if (!isNaN(ps.getTime()) && !isNaN(pe.getTime())) plannedSum += Math.max(0, Math.ceil((pe.getTime() - ps.getTime()) / (1000*60*60*24)));
       }
-      if (t.actualStartDate && t.actualEndDate) {
-        const aS = new Date(t.actualStartDate);
-        const aE = new Date(t.actualEndDate);
+      const aSRaw = t.actualStartDate || t.actual_start_date;
+      const aERaw = t.actualEndDate || t.actual_end_date;
+      if (aSRaw && aERaw) {
+        const aS = new Date(aSRaw);
+        const aE = new Date(aERaw);
         if (!isNaN(aS.getTime()) && !isNaN(aE.getTime())) { actualSum += Math.max(0, Math.ceil((aE.getTime() - aS.getTime()) / (1000*60*60*24))); actualCount += 1; }
       }
     });
@@ -134,8 +220,7 @@ export default function ProjectSummary() {
   }
 
   // Project health heuristic: based on overall progress vs time consumed
-  const now = new Date();
-  const overallProgress = projectTasks.length ? computeProjectProgressWeighted(project, weights) : 0;
+  const overallProgress = projectTasks.length ? computeProjectProgressWeighted(project as Partial<Project>, weights) : 0;
   const timeConsumedPct = computeTimeConsumed(project);
   // health: if progress >= timeConsumedPct -> good, if progress < timeConsumedPct by >15% -> at risk
   let healthEnglish: 'Good' | 'At risk' | 'Critical' = 'Good';
@@ -150,7 +235,7 @@ export default function ProjectSummary() {
   // slippage stats: total slippage days (sum of days) instead of average
   const slippages = summary.slippages || [];
   const slippageCount = slippages.length;
-  const totalSlippageDays = slippages.length ? slippages.reduce((s:any,x:any)=>s + (Number(x.days || 0)),0) : 0;
+  const totalSlippageDays = slippages.length ? slippages.reduce((s, x) => s + Number(x.days || 0), 0) : 0;
 
   // charts removed per request
 
@@ -171,12 +256,12 @@ export default function ProjectSummary() {
         <div className="p-4 border rounded bg-white">
           <h4 className="text-sm text-muted-foreground">Avancement</h4>
           <div className="text-2xl font-bold">{overallProgress}%</div>
-          <div className="mt-2 h-3 bg-gray-100 rounded overflow-hidden"><div style={{width: `${overallProgress}%`}} className="h-3 bg-black rounded"/></div>
+          <Progress value={overallProgress} className="mt-2 h-3 bg-gray-100 [&>div]:bg-black" />
         </div>
         <div className="p-4 border rounded bg-white">
           <h4 className="text-sm text-muted-foreground">Délai consommé</h4>
           <div className="text-2xl font-bold">{timeConsumedPct}%</div>
-          <div className="mt-2 h-3 bg-gray-100 rounded overflow-hidden"><div style={{width: `${timeConsumedPct}%`}} className={`h-3 bg-black rounded`}/></div>
+          <Progress value={timeConsumedPct} className="mt-2 h-3 bg-gray-100 [&>div]:bg-black" />
         </div>
         <div className="p-4 border rounded bg-white">
           <h4 className="text-sm text-muted-foreground">Santé du projet</h4>
@@ -205,12 +290,12 @@ export default function ProjectSummary() {
             </div>
           </div>
           <div className="flex gap-2 mb-3">
-            <input type="date" value={realizedFrom} onChange={(e)=>setRealizedFrom(e.target.value)} className="border px-2 py-1 text-sm" />
-            <input type="date" value={realizedTo} onChange={(e)=>setRealizedTo(e.target.value)} className="border px-2 py-1 text-sm" />
+            <input aria-label="Filtre date (réalisés) début" title="Début" type="date" value={realizedFrom} onChange={(e)=>setRealizedFrom(e.target.value)} className="border px-2 py-1 text-sm" />
+            <input aria-label="Filtre date (réalisés) fin" title="Fin" type="date" value={realizedTo} onChange={(e)=>setRealizedTo(e.target.value)} className="border px-2 py-1 text-sm" />
             <button onClick={() => { setRealizedFrom(''); setRealizedTo(''); }} className="text-sm px-2 py-1">Réinitialiser</button>
           </div>
           <ul className="mt-2 space-y-2 text-sm">
-              {realizedFiltered.length ? realizedFiltered.map((t:any) => (
+              {realizedFiltered.length ? realizedFiltered.map((t) => (
               <li key={t.id} className="flex justify-between items-center p-2 bg-slate-50 rounded">
                 <div>
                   <div className="font-medium">{t.name}</div>
@@ -225,7 +310,7 @@ export default function ProjectSummary() {
                   <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${Number(t.progress) === 100 ? 'bg-green-600 text-white' : Number(t.progress) === 0 ? 'bg-gray-300 text-gray-800' : 'bg-blue-100 text-blue-800'}`}>{Number(t.progress)||0}%</span>
                 </div>
               </li>
-            )) : <div className="text-sm text-muted-foreground">Aucune tâche</div>}
+            )) : <li className="text-sm text-muted-foreground">Aucune tâche</li>}
           </ul>
         </div>
 
@@ -241,12 +326,12 @@ export default function ProjectSummary() {
             </div>
           </div>
           <div className="flex gap-2 mb-3">
-            <input type="date" value={inProgFrom} onChange={(e)=>setInProgFrom(e.target.value)} className="border px-2 py-1 text-sm" />
-            <input type="date" value={inProgTo} onChange={(e)=>setInProgTo(e.target.value)} className="border px-2 py-1 text-sm" />
+            <input aria-label="Filtre date (en cours) début" title="Début" type="date" value={inProgFrom} onChange={(e)=>setInProgFrom(e.target.value)} className="border px-2 py-1 text-sm" />
+            <input aria-label="Filtre date (en cours) fin" title="Fin" type="date" value={inProgTo} onChange={(e)=>setInProgTo(e.target.value)} className="border px-2 py-1 text-sm" />
             <button onClick={() => { setInProgFrom(''); setInProgTo(''); }} className="text-sm px-2 py-1">Réinitialiser</button>
           </div>
           <ul className="mt-2 space-y-2 text-sm">
-            {inProgressFiltered.length ? inProgressFiltered.map((t:any) => (
+            {inProgressFiltered.length ? inProgressFiltered.map((t) => (
               <li key={t.id} className="flex justify-between items-center p-2 bg-slate-50 rounded">
                 <div>
                   <div className="font-medium">{t.name}</div>
@@ -260,7 +345,7 @@ export default function ProjectSummary() {
                   <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${Number(t.progress) === 100 ? 'bg-green-600 text-white' : Number(t.progress) === 0 ? 'bg-gray-300 text-gray-800' : 'bg-blue-100 text-blue-800'}`}>{Number(t.progress)||0}%</span>
                 </div>
               </li>
-            )) : <div className="text-sm text-muted-foreground">Aucune tâche</div>}
+            )) : <li className="text-sm text-muted-foreground">Aucune tâche</li>}
           </ul>
         </div>
 
@@ -276,12 +361,12 @@ export default function ProjectSummary() {
             </div>
           </div>
           <div className="flex gap-2 mb-3">
-            <input type="date" value={upFrom} onChange={(e)=>setUpFrom(e.target.value)} className="border px-2 py-1 text-sm" />
-            <input type="date" value={upTo} onChange={(e)=>setUpTo(e.target.value)} className="border px-2 py-1 text-sm" />
+            <input aria-label="Filtre date (prochaines étapes) début" title="Début" type="date" value={upFrom} onChange={(e)=>setUpFrom(e.target.value)} className="border px-2 py-1 text-sm" />
+            <input aria-label="Filtre date (prochaines étapes) fin" title="Fin" type="date" value={upTo} onChange={(e)=>setUpTo(e.target.value)} className="border px-2 py-1 text-sm" />
             <button onClick={() => { setUpFrom(''); setUpTo(''); }} className="text-sm px-2 py-1">Réinitialiser</button>
           </div>
           <ul className="mt-2 space-y-2 text-sm">
-            {upcomingFiltered.length ? upcomingFiltered.map((t:any) => (
+            {upcomingFiltered.length ? upcomingFiltered.map((t) => (
               <li key={t.id} className="flex justify-between items-center p-2 bg-slate-50 rounded">
                 <div>
                   <div className="font-medium">{t.name}</div>
@@ -295,7 +380,7 @@ export default function ProjectSummary() {
                   <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${Number(t.progress) === 100 ? 'bg-green-600 text-white' : Number(t.progress) === 0 ? 'bg-gray-300 text-gray-800' : 'bg-blue-100 text-blue-800'}`}>{Number(t.progress)||0}%</span>
                 </div>
               </li>
-            )) : <div className="text-sm text-muted-foreground">Aucune tâche</div>}
+            )) : <li className="text-sm text-muted-foreground">Aucune tâche</li>}
           </ul>
         </div>
       </div>

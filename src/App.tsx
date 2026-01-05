@@ -52,19 +52,6 @@ function AppLayout() {
   const location = useLocation();
   const navType = useNavigationType();
   const { setRouteLoading } = useLoading();
-  // ensure the browser tab title is correct at runtime
-  if (typeof document !== 'undefined') document.title = 'E-projet';
-  
-  // Don't show sidebar on login page
-  if (location.pathname === '/login') {
-    return (
-      <Routes>
-        <Route path="/login" element={<Login />} />
-      </Routes>
-    );
-  }
-  const { user } = useAuth();
-
   // Route transition spinner: set loading on navigation start, clear after route effect
   React.useEffect(() => {
     // for PUSH/REPLACE we consider it a new navigation that might fetch data
@@ -75,6 +62,20 @@ function AppLayout() {
     const id = window.setTimeout(() => setRouteLoading(false), 350);
     return () => window.clearTimeout(id);
   }, [location.pathname, navType, setRouteLoading]);
+
+  // ensure the browser tab title is correct at runtime
+  if (typeof document !== 'undefined') document.title = 'E-projet';
+
+  const { user } = useAuth();
+
+  // Don't show sidebar on login page — render login route but keep hooks above
+  if (location.pathname === '/login') {
+    return (
+      <Routes>
+        <Route path="/login" element={<Login />} />
+      </Routes>
+    );
+  }
 
   return (
     <SidebarProvider>

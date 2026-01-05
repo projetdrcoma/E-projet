@@ -205,7 +205,7 @@ export default function ProjectDetail() {
               {project && project.slippages && project.slippages.length > 0 && (
                 <div className="mb-4">
                   <label className="text-sm mr-2">Glissement à afficher :</label>
-                  <select value={selectedSlippageId ?? ''} onChange={(e) => setSelectedSlippageId(e.target.value ? Number(e.target.value) : null)} className="border px-2 py-1 rounded">
+                    <select title="Sélectionner un glissement" aria-label="Sélectionner un glissement" value={selectedSlippageId ?? ''} onChange={(e) => setSelectedSlippageId(e.target.value ? Number(e.target.value) : null)} className="border px-2 py-1 rounded">
                     <option value="">Dernier (par défaut)</option>
                     {project.slippages.map((s:any) => (
                       <option key={s.id} value={s.id}>{`${new Date(s.dateRecorded || s.date_recorded).toLocaleDateString('fr-FR')} → ${new Date(s.newEndDate || s.new_end || s.newEnd).toLocaleDateString('fr-FR')} (${s.days}j)`}</option>

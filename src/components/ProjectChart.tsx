@@ -4,9 +4,9 @@ import useLocalStorage from '@/hooks/useLocalStorage';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, LabelList, ReferenceLine, ReferenceArea } from 'recharts';
 
 export function ProjectChart({ project, selectedSlippageId, showMetrics = false }: { project: any; selectedSlippageId?: number | null; showMetrics?: boolean }) {
-  if (!project) return null;
   // Use the same configurable phase weights as the rest of the app for consistency
-  const [weights] = useLocalStorage('pg:phaseWeights', undefined as any);
+  const [weights] = useLocalStorage<Partial<Record<string, number>>>('pg:phaseWeights', {});
+  if (!project) return null;
   const progressHistory = project.progressHistory || project.progress_history || [];
   const slippages = project.slippages || project.slippages || [];
 
